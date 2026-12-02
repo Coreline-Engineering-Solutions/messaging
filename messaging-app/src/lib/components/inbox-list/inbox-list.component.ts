@@ -46,7 +46,11 @@ type InboxTab = 'all' | 'direct' | 'groups' | 'projects' | 'tickets' | 'settings
               <p class="ticket-meta" *ngIf="ticket.created_at">{{ formatTicketDate(ticket.created_at) }}</p>
             </div>
             <div class="ticket-item-actions">
-              <button type="button" class="ticket-action-btn ticket-action-btn--primary" (click)="goToTicketingDashboard()">
+              <button type="button" class="ticket-action-btn ticket-action-btn--primary" (click)="openTicket(ticket, $event)">
+                <mat-icon>forum</mat-icon>
+                Open in chat
+              </button>
+              <button type="button" class="ticket-action-btn" (click)="goToTicketingDashboard(); $event.stopPropagation()">
                 <mat-icon>open_in_new</mat-icon>
                 Take me there
               </button>
@@ -1158,6 +1162,13 @@ export class InboxListComponent implements OnInit, OnDestroy {
 
   markTicketRead(ticket: TicketNotificationItem): void {
     this.ticketNotifications.markSeen(ticket);
+  }
+
+  /** Open this ticket in the chat so it can be commented on and given files. */
+  openTicket(ticket: TicketNotificationItem, event: Event): void {
+    event.stopPropagation();
+    this.markTicketRead(ticket);
+    this.store.openTicket(ticket.ticket_ref);
   }
 
   goToTicketingDashboard(): void {

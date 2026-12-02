@@ -217,7 +217,10 @@ import { MentionOption, MessageInputComponent, MessagePayload, MessageTextPayloa
                         class="text-content"
                         [class.preformatted-text]="isPreformattedContent(getMessageCaption(msg))"
                       >
-                        {{ getMessageCaption(msg) }}
+                        <ng-container *ngFor="let part of messageParts(getMessageCaption(msg))">
+                          <button *ngIf="part.ticket; else captionPlain" type="button" class="ticket-ref-link" (click)="openTicketRef(part.text, $event)">{{ part.text }}</button>
+                          <ng-template #captionPlain>{{ part.text }}</ng-template>
+                        </ng-container>
                       </div>
                     </ng-template>
                   </ng-template>
@@ -285,7 +288,10 @@ import { MentionOption, MessageInputComponent, MessagePayload, MessageTextPayloa
                           class="text-content"
                           [class.preformatted-text]="isPreformattedText(msg)"
                         >
-                          {{ getMessageBody(msg) }}
+                          <ng-container *ngFor="let part of messageParts(getMessageBody(msg))">
+                            <button *ngIf="part.ticket; else bodyPlain" type="button" class="ticket-ref-link" (click)="openTicketRef(part.text, $event)">{{ part.text }}</button>
+                            <ng-template #bodyPlain>{{ part.text }}</ng-template>
+                          </ng-container>
                         </div>
                       </ng-template>
                     </ng-template>
@@ -1497,6 +1503,16 @@ import { MentionOption, MessageInputComponent, MessagePayload, MessageTextPayloa
     .confirm-delete {
       background: #dc2626;
     }
+
+    .ticket-ref-link {
+      border: 0;
+      padding: 0;
+      background: transparent;
+      color: #7dd3fc;
+      font: inherit;
+      text-decoration: underline;
+      cursor: pointer;
+    }
   `],
 })
 export class ChatThreadComponent implements OnInit, OnDestroy, AfterViewChecked {
@@ -1547,6 +1563,26 @@ export class ChatThreadComponent implements OnInit, OnDestroy, AfterViewChecked 
   private readonly maxMediaRequests = 2;
   private lastMentionConversationId: string | null = null;
   private lastGroupMembershipVersion = -1;
+
+  messageParts(text: string): { text: string; ticket: boolean }[] {
+    const source = text || '';
+    const parts: { text: string; ticket: boolean }[] = [];
+    let last = 0;
+    for (const match of source.matchAll(/\b[A-Z]{2,6}-\d{3,6}\b/g)) {
+      const index = match.index ?? 0;
+      if (index > last) parts.push({ text: source.slice(last, index), ticket: false });
+      parts.push({ text: match[0], ticket: true });
+      last = index + match[0].length;
+    }
+    if (last < source.length) parts.push({ text: source.slice(last), ticket: false });
+    if (!parts.length) parts.push({ text: source, ticket: false });
+    return parts;
+  }
+
+  openTicketRef(ticketRef: string, event: Event): void {
+    event.stopPropagation();
+    this.store.openTicket(ticketRef);
+  }
 
   constructor(
     private store: MessagingStoreService,

@@ -1,0 +1,137 @@
+import { Inject, Injectable } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { Observable, forkJoin, of } from 'rxjs';
+import { map } from 'rxjs/operators';
+import { MESSAGING_CONFIG, MessagingConfig } from '../messaging.config';
+import { AuthService } from './auth.service';
+
+export interface TicketFile {
+  file_id: string;
+  filename?: string;
+}
+
+export interface TicketComment {
+  message: string;
+  user: string;
+  timestamp: string;
+  attachments?: TicketFile[];
+}
+
+/** Enough of a ticket for the webview chat to show and update it. */
+export interface LinkedTicket {
+  pk: number;
+  ticket_ref: string;
+  type?: string;
+  type_detail?: string;
+  department?: string;
+  platform?: string;
+  comments?: string | null;
+  ticket_status?: string;
+  priority_level?: string;
+  person_responsible?: string;
+  user_requested?: string;
+  service_comments?: TicketComment[];
+  attachments?: TicketFile[] | null;
+}
+
+@Injectable({ providedIn: 'root' })
+export class TicketLinkService {
+  constructor(
+    private http: HttpClient,
+    private auth: AuthService,
+    @Inject(MESSAGING_CONFIG) private config: MessagingConfig,
+  ) {}
+
+  get enabled(): boolean {
+    return !!(this.config.ticketApiUrl || '').trim();
+  }
+
+  private base(): string {
+    return (this.config.ticketApiUrl || '').replace(/\/$/, '');
+  }
+
+  private headers(): Record<string, string> {
+    const gid = this.auth.sessionGid || '';
+    if (!gid) return {};
+    return { 'X-Session-GID': gid, 'X-Messaging-Session': gid };
+  }
+
+  get actor(): string {
+    return this.auth.currentContact?.email || this.auth.currentContact?.username || '';
+  }
+
+  listTickets(): Observable<LinkedTicket[]> {
+    return this.http.get<LinkedTicket[]>(`${this.base()}/tickets`, { headers: this.headers() });
+  }
+
+  getTicket(ticketRef: string): Observable<LinkedTicket> {
+    return this.http.get<LinkedTicket>(
+      `${this.base()}/tickets/${encodeURIComponent(ticketRef)}`,
+      { headers: this.headers() },
+    );
+  }
+
+  addComment(
+    pk: number,
+    message: string,
+    files: { file_id: string; filename: string }[],
+  ): Observable<LinkedTicket> {
+    return this.http.post<LinkedTicket>(`${this.base()}/tickets/${pk}/messages`, {
+      message,
+      user: this.actor,
+      attachment_ids: files.map((file) => file.file_id),
+      filenames: files.map((file) => file.filename),
+    }, { headers: this.headers() });
+  }
+
+  addAttachments(pk: number, files: { file_id: string; filename: string }[]): Observable<LinkedTicket> {
+    return this.http.patch<LinkedTicket>(`${this.base()}/tickets/${pk}`, {
+      add_attachment_ids: files.map((file) => file.file_id),
+      add_filenames: files.map((file) => file.filename),
+    }, { headers: this.headers() });
+  }
+
+  fileDataUrl(fileId: string): Observable<string> {
+    const body = new FormData();
+    body.append('file_id', fileId);
+    return this.http.post<{ mime_type?: string; base64_data?: string }>(
+      `${this.base()}/storage/retrieve`,
+      body,
+      { headers: this.headers() },
+    ).pipe(map((file) => `data:${file.mime_type || 'application/octet-stream'};base64,${file.base64_data || ''}`));
+  }
+
+  downloadFile(fileId: string, filename?: string): void {
+    const body = new FormData();
+    body.append('file_id', fileId);
+    this.http.post<{ mime_type?: string; base64_data?: string; filename?: string }>(
+      `${this.base()}/storage/retrieve`,
+      body,
+      { headers: this.headers() },
+    ).subscribe({
+      next: (file) => {
+        if (!file.base64_data) return;
+        const link = document.createElement('a');
+        link.href = `data:${file.mime_type || 'application/octet-stream'};base64,${file.base64_data}`;
+        link.download = filename || file.filename || 'attachment';
+        link.click();
+      },
+    });
+  }
+
+  uploadFiles(files: File[]): Observable<{ file_id: string; filename: string }[]> {
+    if (!files.length) return of([]);
+    const uploads = files.map((file) => {
+      const body = new FormData();
+      body.append('file', file, file.name);
+      body.append('category', 'ticket_attachments');
+      return this.http.post<{ file_id?: string }>(`${this.base()}/storage/upload`, body, {
+        headers: this.headers(),
+      }).pipe(map((result) => ({
+        file_id: (result.file_id || '').trim(),
+        filename: file.name,
+      })));
+    });
+    return forkJoin(uploads);
+  }
+}

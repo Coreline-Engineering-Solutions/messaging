@@ -11,6 +11,7 @@ import { InboxListComponent } from '../inbox-list/inbox-list.component';
 import { ChatThreadComponent } from '../chat-thread/chat-thread.component';
 import { NewConversationComponent } from '../new-conversation/new-conversation.component';
 import { GroupManagerComponent } from '../group-manager/group-manager.component';
+import { TicketChatComponent } from '../ticket-chat/ticket-chat.component';
 
 @Component({
   selector: 'app-chat-panel',
@@ -18,7 +19,7 @@ import { GroupManagerComponent } from '../group-manager/group-manager.component'
   imports: [
     CommonModule, FormsModule, MatIconModule, MatButtonModule, MatTooltipModule,
     InboxListComponent, ChatThreadComponent,
-    NewConversationComponent, GroupManagerComponent,
+    NewConversationComponent, GroupManagerComponent, TicketChatComponent,
   ],
   template: `
     <!-- Sidebar / Floating panel -->
@@ -108,6 +109,7 @@ import { GroupManagerComponent } from '../group-manager/group-manager.component'
         ></app-chat-thread>
         <app-new-conversation *ngIf="activeView === 'new-conversation'"></app-new-conversation>
         <app-group-manager *ngIf="activeView === 'group-manager'"></app-group-manager>
+        <app-ticket-chat *ngIf="activeView === 'ticket'"></app-ticket-chat>
       </div>
 
       <div *ngIf="toast" class="messaging-toast" [class.success]="toast.type === 'success'" [class.error]="toast.type === 'error'">
@@ -522,7 +524,7 @@ import { GroupManagerComponent } from '../group-manager/group-manager.component'
 })
 export class ChatPanelComponent implements OnInit, OnDestroy {
   isOpen = false;
-  activeView: 'inbox' | 'chat' | 'new-conversation' | 'group-manager' | 'conversation-settings' = 'inbox';
+  activeView: 'inbox' | 'chat' | 'new-conversation' | 'group-manager' | 'conversation-settings' | 'ticket' = 'inbox';
   wsStatus: string = 'disconnected';
   side: SidebarSide = 'right';
   sidebarWidth = 400;

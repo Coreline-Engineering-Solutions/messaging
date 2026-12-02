@@ -30,7 +30,9 @@ export class MessagingStoreService implements OnDestroy {
   private openChats$ = new BehaviorSubject<ChatWindow[]>([]);
   private visibleContacts$ = new BehaviorSubject<Contact[]>([]);
   private panelOpen$ = new BehaviorSubject<boolean>(false);
-  private activeView$ = new BehaviorSubject<'inbox' | 'chat' | 'new-conversation' | 'group-manager' | 'conversation-settings'>('inbox');
+  private activeView$ = new BehaviorSubject<'inbox' | 'chat' | 'new-conversation' | 'group-manager' | 'conversation-settings' | 'ticket'>('inbox');
+  private activeTicketRef$ = new BehaviorSubject<string | null>(null);
+  private ticketReturnView: 'inbox' | 'chat' | 'new-conversation' | 'group-manager' | 'conversation-settings' | 'ticket' = 'inbox';
   private sidebarSide$ = new BehaviorSubject<SidebarSide>(
     (localStorage.getItem('messaging_sidebar_side') as SidebarSide) || 'right'
   );
@@ -67,6 +69,7 @@ export class MessagingStoreService implements OnDestroy {
   readonly visibleContacts = this.visibleContacts$.asObservable();
   readonly panelOpen = this.panelOpen$.asObservable();
   readonly activeView = this.activeView$.asObservable();
+  readonly activeTicketRef = this.activeTicketRef$.asObservable();
   readonly activeConversationId = this.activeConversationId$.asObservable();
   readonly totalUnread = this.totalUnread$.asObservable();
   readonly loadingMessages = this.loadingMessages$.asObservable();
@@ -242,8 +245,25 @@ export class MessagingStoreService implements OnDestroy {
     }
   }
 
-  setView(view: 'inbox' | 'chat' | 'new-conversation' | 'group-manager' | 'conversation-settings'): void {
+  setView(view: 'inbox' | 'chat' | 'new-conversation' | 'group-manager' | 'conversation-settings' | 'ticket'): void {
     this.activeView$.next(view);
+  }
+
+  /** Open a ticket inside the chat so the conversation can reference and update it. */
+  openTicket(ticketRef: string): void {
+    const ref = (ticketRef || '').trim();
+    if (!ref) return;
+    if (this.activeView$.value !== 'ticket') {
+      this.ticketReturnView = this.activeView$.value;
+    }
+    this.activeTicketRef$.next(ref);
+    if (!this.panelOpen$.value) this.openPanel();
+    this.activeView$.next('ticket');
+  }
+
+  closeTicket(): void {
+    const back = this.ticketReturnView === 'ticket' ? 'inbox' : this.ticketReturnView;
+    this.activeView$.next(back);
   }
 
   toggleSidebarSide(): void {

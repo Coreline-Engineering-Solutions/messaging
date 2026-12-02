@@ -14,6 +14,8 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
+import { MessagingStoreService } from '../../services/messaging-store.service';
+import { LinkedTicket, TicketLinkService } from '../../services/ticket-link.service';
 
 export interface MessagePayload {
   text: string;
@@ -76,6 +78,26 @@ export interface MentionOption {
         </div>
       </div>
 
+      <div *ngIf="ticketPickerOpen" class="ticket-picker">
+        <input
+          type="text"
+          class="ticket-picker-search"
+          [(ngModel)]="ticketFilter"
+          placeholder="Find a ticket..."
+        />
+        <p *ngIf="ticketLoading" class="ticket-picker-empty">Loading tickets...</p>
+        <p *ngIf="!ticketLoading && filteredTickets.length === 0" class="ticket-picker-empty">No tickets to reference.</p>
+        <div *ngFor="let ticket of filteredTickets" class="ticket-picker-row">
+          <button type="button" class="ticket-picker-insert" (click)="insertTicket(ticket.ticket_ref)">
+            <strong>{{ ticket.ticket_ref }}</strong>
+            <span>{{ ticket.type }}</span>
+          </button>
+          <button type="button" class="ticket-picker-open" (click)="openTicket(ticket.ticket_ref)" title="Open ticket">
+            <mat-icon>forum</mat-icon>
+          </button>
+        </div>
+      </div>
+
       <div *ngIf="mentionSuggestions.length > 0" class="mention-suggestions">
         <button
           type="button"
@@ -106,6 +128,16 @@ export interface MentionOption {
       <div class="input-wrapper">
         <button mat-icon-button class="attach-btn" (click)="fileInput.click()" title="Attach files">
           <mat-icon>attach_file</mat-icon>
+        </button>
+        <button
+          *ngIf="ticketsEnabled"
+          mat-icon-button
+          class="attach-btn"
+          type="button"
+          (click)="toggleTicketPicker()"
+          title="Reference a ticket"
+        >
+          <mat-icon>confirmation_number</mat-icon>
         </button>
         <input
           #fileInput
@@ -439,6 +471,59 @@ export interface MentionOption {
       color: rgba(255, 255, 255, 0.5);
     }
 
+    .ticket-picker {
+      margin: 0 0 8px;
+      max-height: 220px;
+      overflow: auto;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 10px;
+      background: #0b1c30;
+    }
+
+    .ticket-picker-search,
+    .ticket-picker-empty {
+      display: block;
+      width: 100%;
+      box-sizing: border-box;
+      padding: 8px 10px;
+      color: rgba(255, 255, 255, 0.7);
+      font-size: 12px;
+    }
+
+    .ticket-picker-search {
+      border: 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+      background: transparent;
+      color: #fff;
+    }
+
+    .ticket-picker-row {
+      display: flex;
+      align-items: center;
+    }
+
+    .ticket-picker-insert,
+    .ticket-picker-open {
+      border: 0;
+      background: transparent;
+      color: #e2e8f0;
+      cursor: pointer;
+    }
+
+    .ticket-picker-insert {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      padding: 8px 10px;
+      text-align: left;
+    }
+
+    .ticket-picker-insert span {
+      color: rgba(255, 255, 255, 0.55);
+      font-size: 11px;
+    }
+
     .send-btn:disabled mat-icon {
       color: rgba(255, 255, 255, 0.3);
     }
@@ -472,7 +557,16 @@ export class MessageInputComponent implements OnChanges, AfterViewInit, OnDestro
   @ViewChild('fileInput') fileInput!: ElementRef<HTMLInputElement>;
   @ViewChild('messageTextarea') messageTextarea!: ElementRef<HTMLTextAreaElement>;
 
+  constructor(
+    private tickets: TicketLinkService,
+    private store: MessagingStoreService,
+  ) {}
+
   messageText = '';
+  ticketPickerOpen = false;
+  ticketLoading = false;
+  ticketFilter = '';
+  ticketChoices: LinkedTicket[] = [];
   selectedFiles: File[] = [];
   textareaHeight = 36;
   mentionSuggestions: MentionOption[] = [];
@@ -511,6 +605,49 @@ export class MessageInputComponent implements OnChanges, AfterViewInit, OnDestro
     document.removeEventListener('mouseup', this.boundResizeEnd);
     document.body.style.cursor = '';
     document.body.style.userSelect = '';
+  }
+
+  get ticketsEnabled(): boolean {
+    return this.tickets.enabled;
+  }
+
+  get filteredTickets(): LinkedTicket[] {
+    const query = this.ticketFilter.trim().toLowerCase();
+    const rows = query
+      ? this.ticketChoices.filter((ticket) =>
+          `${ticket.ticket_ref} ${ticket.type || ''} ${ticket.comments || ''}`.toLowerCase().includes(query))
+      : this.ticketChoices;
+    return rows.slice(0, 30);
+  }
+
+  toggleTicketPicker(): void {
+    this.ticketPickerOpen = !this.ticketPickerOpen;
+    if (!this.ticketPickerOpen || this.ticketChoices.length || this.ticketLoading) return;
+    this.ticketLoading = true;
+    this.tickets.listTickets().subscribe({
+      next: (rows) => {
+        this.ticketChoices = rows || [];
+        this.ticketLoading = false;
+      },
+      error: () => {
+        this.ticketChoices = [];
+        this.ticketLoading = false;
+      },
+    });
+  }
+
+  insertTicket(ticketRef: string): void {
+    const token = ticketRef.trim();
+    if (!token) return;
+    const spacer = this.messageText && !/\s$/.test(this.messageText) ? ' ' : '';
+    this.onTextChange(`${this.messageText}${spacer}${token} `);
+    this.ticketPickerOpen = false;
+    this.queueAutoResize();
+  }
+
+  openTicket(ticketRef: string): void {
+    this.ticketPickerOpen = false;
+    this.store.openTicket(ticketRef);
   }
 
   get canSend(): boolean {
