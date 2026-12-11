@@ -62,7 +62,7 @@ export class TicketNotificationService implements OnDestroy {
     this.wsStatusSub = this.ws.status$
       .pipe(filter((status) => status === 'authenticated'))
       .subscribe(() => this.refresh());
-    this.stopLive = this.ticketLink.connectLive(() => this.loadTickets());
+    this.stopLive = this.ticketLink.connectLive((event) => this.applyLiveTicket(event));
   }
 
   stopListening(): void {
@@ -80,9 +80,7 @@ export class TicketNotificationService implements OnDestroy {
     if (!email) return;
 
     this.fetchUnseenCount(email).subscribe();
-    if (this.tickets$.value.length > 0 || this.unseenCount$.value > 0) {
-      this.fetchTickets(email).subscribe();
-    }
+    this.fetchTickets(email).subscribe();
   }
 
   loadTickets(): void {
@@ -128,14 +126,27 @@ export class TicketNotificationService implements OnDestroy {
   }
 
   private handleTicketEvent(type: string, data: Record<string, unknown> | undefined): void {
-    const email = this.getUserEmail()?.toLowerCase();
-    const assignee = String(data?.['assignee_email'] || '').toLowerCase();
-    if (!email || !assignee || assignee !== email) return;
-
     if (type === 'ticket_assigned' || type === 'ticket_closed') {
       this.loadTickets();
-      this.fetchUnseenCount(email).subscribe();
+      const email = this.getUserEmail();
+      if (email) this.fetchUnseenCount(email).subscribe();
     }
+  }
+
+  private applyLiveTicket(event: { ticket_ref: string; ticket_status: string }): void {
+    const status = (event.ticket_status || '').trim().toLowerCase();
+    if (event.ticket_ref && status === 'closed') {
+      this.tickets$.next(this.tickets$.value.filter((ticket) => ticket.ticket_ref !== event.ticket_ref));
+    } else if (event.ticket_ref && status) {
+      const rows = this.tickets$.value;
+      const known = rows.some((ticket) => ticket.ticket_ref === event.ticket_ref);
+      this.tickets$.next(known
+        ? rows.map((ticket) => ticket.ticket_ref === event.ticket_ref
+          ? { ...ticket, ticket_status: event.ticket_status, is_seen: false }
+          : ticket)
+        : rows);
+    }
+    this.loadTickets();
   }
 
   private apiBase(): string {

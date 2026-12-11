@@ -174,7 +174,7 @@ export class TicketLinkService {
     });
   }
 
-  connectLive(onTicket: (ticketRef: string) => void): () => void {
+  connectLive(onTicket: (event: { ticket_ref: string; ticket_status: string }) => void): () => void {
     const httpBase = this.base();
     const gid = this.auth.sessionGid;
     if (!httpBase || !gid || typeof WebSocket === 'undefined') return () => undefined;
@@ -193,8 +193,11 @@ export class TicketLinkService {
         try {
           const body = JSON.parse(event.data);
           const ref = body?.data?.ticket_ref;
-          if ((body?.type === 'ticket_updated' || body?.type === 'service_comment') && ref) {
-            onTicket(String(ref));
+          if (body?.type === 'ticket_updated' || body?.type === 'service_comment') {
+            onTicket({
+              ticket_ref: ref ? String(ref) : '',
+              ticket_status: body?.data?.ticket_status ? String(body.data.ticket_status) : '',
+            });
           }
         } catch { /* ignore */ }
       };

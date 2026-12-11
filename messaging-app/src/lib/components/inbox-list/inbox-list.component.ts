@@ -1154,7 +1154,9 @@ export class InboxListComponent implements OnInit, OnDestroy {
   }
 
   get orderedTickets(): TicketNotificationItem[] {
-    return [...this.myTickets].sort((a, b) => {
+    return [...this.myTickets]
+      .filter((ticket) => (ticket.ticket_status || '').trim().toLowerCase() !== 'closed')
+      .sort((a, b) => {
       const unread = Number(!b.is_seen) - Number(!a.is_seen);
       if (unread) return unread;
       return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();

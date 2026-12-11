@@ -393,8 +393,8 @@ export class TicketChatComponent implements OnInit, OnDestroy {
       this.ticketRef = ref;
       this.load(ref);
     }));
-    this.stopLive = this.tickets.connectLive((ref) => {
-      if (ref === this.ticketRef) this.load(ref, true);
+    this.stopLive = this.tickets.connectLive((event) => {
+      if (event.ticket_ref === this.ticketRef) this.load(event.ticket_ref, true);
     });
     this.sub.add(this.store.visibleContacts.subscribe((rows) => {
       this.contacts = rows || [];

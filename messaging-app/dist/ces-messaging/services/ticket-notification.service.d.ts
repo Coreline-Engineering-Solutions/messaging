@@ -36,6 +36,7 @@ export declare class TicketNotificationService implements OnDestroy {
     markSeen(ticket: TicketNotificationItem): void;
     navigateToDashboard(): void;
     private handleTicketEvent;
+    private applyLiveTicket;
     private apiBase;
     /** The ticketing API rejects notification calls (400) that do not name the session. */
     private sessionHeaders;

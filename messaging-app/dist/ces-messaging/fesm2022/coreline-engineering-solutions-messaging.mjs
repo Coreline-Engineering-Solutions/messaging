@@ -2761,8 +2761,11 @@ class TicketLinkService {
                 try {
                     const body = JSON.parse(event.data);
                     const ref = body?.data?.ticket_ref;
-                    if ((body?.type === 'ticket_updated' || body?.type === 'service_comment') && ref) {
-                        onTicket(String(ref));
+                    if (body?.type === 'ticket_updated' || body?.type === 'service_comment') {
+                        onTicket({
+                            ticket_ref: ref ? String(ref) : '',
+                            ticket_status: body?.data?.ticket_status ? String(body.data.ticket_status) : '',
+                        });
                     }
                 }
                 catch { /* ignore */ }
@@ -2858,7 +2861,7 @@ class TicketNotificationService {
         this.wsStatusSub = this.ws.status$
             .pipe(filter((status) => status === 'authenticated'))
             .subscribe(() => this.refresh());
-        this.stopLive = this.ticketLink.connectLive(() => this.loadTickets());
+        this.stopLive = this.ticketLink.connectLive((event) => this.applyLiveTicket(event));
     }
     stopListening() {
         this.wsSub?.unsubscribe();
@@ -2874,9 +2877,7 @@ class TicketNotificationService {
         if (!email)
             return;
         this.fetchUnseenCount(email).subscribe();
-        if (this.tickets$.value.length > 0 || this.unseenCount$.value > 0) {
-            this.fetchTickets(email).subscribe();
-        }
+        this.fetchTickets(email).subscribe();
     }
     loadTickets() {
         const email = this.getUserEmail();
@@ -2919,14 +2920,28 @@ class TicketNotificationService {
         }
     }
     handleTicketEvent(type, data) {
-        const email = this.getUserEmail()?.toLowerCase();
-        const assignee = String(data?.['assignee_email'] || '').toLowerCase();
-        if (!email || !assignee || assignee !== email)
-            return;
         if (type === 'ticket_assigned' || type === 'ticket_closed') {
             this.loadTickets();
-            this.fetchUnseenCount(email).subscribe();
+            const email = this.getUserEmail();
+            if (email)
+                this.fetchUnseenCount(email).subscribe();
         }
+    }
+    applyLiveTicket(event) {
+        const status = (event.ticket_status || '').trim().toLowerCase();
+        if (event.ticket_ref && status === 'closed') {
+            this.tickets$.next(this.tickets$.value.filter((ticket) => ticket.ticket_ref !== event.ticket_ref));
+        }
+        else if (event.ticket_ref && status) {
+            const rows = this.tickets$.value;
+            const known = rows.some((ticket) => ticket.ticket_ref === event.ticket_ref);
+            this.tickets$.next(known
+                ? rows.map((ticket) => ticket.ticket_ref === event.ticket_ref
+                    ? { ...ticket, ticket_status: event.ticket_status, is_seen: false }
+                    : ticket)
+                : rows);
+        }
+        this.loadTickets();
     }
     apiBase() {
         return (this.config.ticketApiUrl || '').replace(/\/$/, '');
@@ -3789,7 +3804,9 @@ class InboxListComponent {
         });
     }
     get orderedTickets() {
-        return [...this.myTickets].sort((a, b) => {
+        return [...this.myTickets]
+            .filter((ticket) => (ticket.ticket_status || '').trim().toLowerCase() !== 'closed')
+            .sort((a, b) => {
             const unread = Number(!b.is_seen) - Number(!a.is_seen);
             if (unread)
                 return unread;
@@ -8359,9 +8376,9 @@ class TicketChatComponent {
             this.ticketRef = ref;
             this.load(ref);
         }));
-        this.stopLive = this.tickets.connectLive((ref) => {
-            if (ref === this.ticketRef)
-                this.load(ref, true);
+        this.stopLive = this.tickets.connectLive((event) => {
+            if (event.ticket_ref === this.ticketRef)
+                this.load(event.ticket_ref, true);
         });
         this.sub.add(this.store.visibleContacts.subscribe((rows) => {
             this.contacts = rows || [];
