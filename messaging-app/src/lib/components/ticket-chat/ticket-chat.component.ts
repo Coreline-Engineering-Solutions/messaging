@@ -29,7 +29,13 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
         </div>
       </div>
 
-      <div class="ticket-body" *ngIf="ticket; else ticketState">
+      <ng-container *ngIf="ticket; else ticketState">
+      <div class="ticket-tabs">
+        <button type="button" [class.active]="pane === 'details'" (click)="pane = 'details'">Details</button>
+        <button type="button" [class.active]="pane === 'chat'" (click)="pane = 'chat'">Chat</button>
+      </div>
+
+      <div class="ticket-body" *ngIf="pane === 'details'">
         <p class="ticket-meta">
           {{ ticket.type }}<ng-container *ngIf="ticket.type_detail && ticket.type_detail !== 'N/A'"> — {{ ticket.type_detail }}</ng-container>
           · {{ ticket.department }} · {{ ticket.platform }}
@@ -72,16 +78,12 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
         <label class="subtask" *ngFor="let item of ticket.subtasks">
           <input type="checkbox" [checked]="!!item.done" (change)="toggleSubtask(item)" [disabled]="busy" />
           <span [class.done]="item.done">{{ item.title }}</span>
+          <button type="button" class="icon-btn" *ngIf="canRemoveSubtask(item)" title="Remove" (click)="removeSubtask(item)" [disabled]="busy">
+            <mat-icon>close</mat-icon>
+          </button>
         </label>
-        <div class="composer-row">
-          <textarea
-            class="message-textarea"
-            [(ngModel)]="subtaskTitle"
-            rows="1"
-            placeholder="Add a subtask"
-            [disabled]="busy"
-            (input)="growComposer($event)"
-          ></textarea>
+        <div class="subtask-add">
+          <input class="grow" [(ngModel)]="subtaskTitle" placeholder="Add a subtask" [disabled]="busy" />
           <button type="button" class="send-btn" (click)="addSubtask()" [disabled]="busy || !subtaskTitle.trim()" title="Add subtask">
             <mat-icon>send</mat-icon>
           </button>
@@ -105,61 +107,58 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
         <div class="people-search">
           <input class="grow" [(ngModel)]="peopleQuery" placeholder="Search contacts to add" [disabled]="busy" />
           <button type="button" class="contact-hit" *ngFor="let contact of contactMatches" (click)="addContact(contact)">
-            {{ contactLabel(contact) }}
+            {{ contact.email }}
           </button>
         </div>
+      </div>
 
-        <div class="section-title">Conversation</div>
+      <div class="chat-pane" *ngIf="pane === 'chat'">
         <p class="empty" *ngIf="!ticket.service_comments?.length">No messages yet.</p>
-        <div
-          class="message-bubble-row"
-          *ngFor="let msg of ticket.service_comments"
-          [class.own]="isOwn(msg.user)"
-          [class.other]="!isOwn(msg.user)"
-        >
-          <div class="sender-name" *ngIf="!isOwn(msg.user)" [style.color]="bubbleColor(msg.user)">{{ msg.user }}</div>
-          <div
-            class="message-bubble"
-            [class.own-bubble]="isOwn(msg.user)"
-            [style.background]="isOwn(msg.user) ? null : bubbleColor(msg.user)"
-          >
-            <p *ngIf="msg.message">{{ msg.message }}</p>
-            <div class="media-wrapper" *ngFor="let file of msg.attachments">
-              <img
-                *ngIf="isImage(file.filename) && preview(file.file_id) as src"
-                [src]="src"
-                class="media-img"
-                [alt]="file.filename || 'Image'"
-                (click)="viewFile(file.file_id, file.filename)"
-              />
-              <div class="file-fallback" *ngIf="!isImage(file.filename) || !preview(file.file_id)">
-                <mat-icon>attach_file</mat-icon>
-                <span>{{ file.filename || 'File' }}</span>
-              </div>
-              <div class="attachment-actions">
-                <button type="button" *ngIf="isImage(file.filename)" title="Open image" (click)="viewFile(file.file_id, file.filename)">
-                  <mat-icon>open_in_full</mat-icon>
-                </button>
-                <button type="button" title="Download" (click)="download(file.file_id, file.filename)">
-                  <mat-icon>download</mat-icon>
-                </button>
+        <div class="chat-row" *ngFor="let msg of ticket.service_comments">
+          <div class="avatar" [style.background]="bubbleColor(msg.user)">{{ initials(msg.user) }}</div>
+          <div class="chat-card">
+            <div class="chat-top">
+              <span class="chat-name">{{ msg.user }}</span>
+              <span class="chat-time">{{ relativeTime(msg.timestamp) }}</span>
+            </div>
+            <div class="chat-bubble" [style.background]="bubbleColor(msg.user)">
+              <p *ngIf="msg.message">{{ msg.message }}</p>
+              <div class="media-wrapper" *ngFor="let file of msg.attachments">
+                <img
+                  *ngIf="isImage(file.filename) && preview(file.file_id) as src"
+                  [src]="src"
+                  class="media-img"
+                  [alt]="file.filename || 'Image'"
+                  (click)="viewFile(file.file_id, file.filename)"
+                />
+                <div class="file-fallback" *ngIf="!isImage(file.filename) || !preview(file.file_id)">
+                  <mat-icon>attach_file</mat-icon>
+                  <span>{{ file.filename || 'File' }}</span>
+                </div>
+                <div class="attachment-actions">
+                  <button type="button" *ngIf="isImage(file.filename)" title="Open image" (click)="viewFile(file.file_id, file.filename)">
+                    <mat-icon>open_in_full</mat-icon>
+                  </button>
+                  <button type="button" title="Download" (click)="download(file.file_id, file.filename)">
+                    <mat-icon>download</mat-icon>
+                  </button>
+                </div>
               </div>
             </div>
-            <span class="msg-time">{{ msg.timestamp | date:'shortTime' }}</span>
           </div>
         </div>
       </div>
 
-      <ng-template #ticketState>
-        <div class="empty">{{ error || (loading ? 'Loading ticket...' : 'Ticket not available.') }}</div>
-      </ng-template>
-
       <app-message-input
-        *ngIf="ticket"
+        *ngIf="ticket && pane === 'chat'"
         (messageSent)="onText($event)"
         (messageWithFiles)="onFiles($event)"
       ></app-message-input>
       <p class="error" *ngIf="error && ticket">{{ error }}</p>
+      </ng-container>
+      <ng-template #ticketState>
+        <div class="empty">{{ error || (loading ? 'Loading ticket...' : 'Ticket not available.') }}</div>
+      </ng-template>
       <div class="viewer" *ngIf="viewerUrl" (click)="viewerUrl = ''">
         <img [src]="viewerUrl" [alt]="viewerName" (click)="$event.stopPropagation()" />
         <div class="viewer-actions" (click)="$event.stopPropagation()">
@@ -205,38 +204,34 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
     }
     .attach-grid { display: flex; flex-wrap: wrap; gap: 8px; }
     .file-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-    .message-bubble-row { display: flex; flex-direction: column; max-width: 78%; min-width: 0; }
-    .message-bubble-row.own { align-self: flex-end; align-items: flex-end; }
-    .message-bubble-row.other { align-self: flex-start; align-items: flex-start; }
-    .sender-name { font-size: 11px; font-weight: 700; margin: 0 8px 2px; }
-    .message-bubble {
-      max-width: 100%;
-      min-width: 0;
-      padding: 8px 12px 6px;
-      border-radius: 14px;
-      color: #f5f7ff;
-      box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+    .ticket-tabs { display: flex; gap: 6px; padding: 8px 12px 0; }
+    .ticket-tabs button {
+      border: 0; background: transparent; color: rgba(255,255,255,0.65);
+      border-bottom: 2px solid transparent; padding: 8px 10px; cursor: pointer; font-weight: 700;
     }
-    .message-bubble.own-bubble { background: #0a3d62; border-bottom-right-radius: 5px; }
-    .message-bubble-row.other .message-bubble { border-bottom-left-radius: 5px; }
-    .message-bubble p, .file-fallback span {
-      margin: 0;
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-      word-break: break-word;
+    .ticket-tabs button.active { color: #fff; border-bottom-color: #7fb4ff; }
+    .chat-pane { flex: 1; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+    .chat-row { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
+    .avatar {
+      width: 32px; height: 32px; border-radius: 50%; flex: 0 0 auto;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 700; color: #fff;
     }
-    .msg-time { display: block; margin-top: 4px; font-size: 10px; color: rgba(255,255,255,0.55); text-align: right; }
+    .chat-card { flex: 1; min-width: 0; }
+    .chat-top { display: flex; gap: 8px; align-items: baseline; margin-bottom: 4px; }
+    .chat-name { font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
+    .chat-time { font-size: 11px; color: rgba(255,255,255,0.55); white-space: nowrap; }
+    .chat-bubble {
+      border-radius: 16px; padding: 10px 12px; max-width: 100%; min-width: 0;
+    }
+    .chat-bubble p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+    .subtask-add { display: flex; align-items: center; gap: 6px; }
+    .subtask-add .grow { flex: 1; }
     .media-wrapper {
-      position: relative;
-      width: 180px;
-      max-width: 100%;
-      height: 180px;
-      margin-top: 6px;
-      border-radius: 10px;
-      overflow: hidden;
-      background: rgba(255,255,255,0.08);
+      position: relative; width: 96px; height: 72px; margin-top: 6px;
+      border-radius: 8px; overflow: hidden; background: rgba(0,0,0,0.25);
     }
-    .media-img { width: 100%; height: 100%; object-fit: cover; cursor: zoom-in; display: block; }
+    .media-img { width: 100%; height: 100%; object-fit: contain; cursor: zoom-in; display: block; background: #0b1c30; }
     .file-fallback { display: flex; align-items: center; gap: 6px; height: 100%; padding: 8px; box-sizing: border-box; }
     .attachment-actions {
       position: absolute; top: 6px; right: 6px; display: flex; gap: 4px;
@@ -271,7 +266,7 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
     .row-actions, .subtask, .person { display: flex; gap: 8px; align-items: center; }
     .person { justify-content: space-between; padding: 4px 0; }
     .role { font-size: 11px; color: rgba(255,255,255,0.55); }
-    .subtask .done { text-decoration: line-through; opacity: 0.7; }
+    .subtask span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
     .people-search, .contact-hit { display: flex; flex-direction: column; gap: 4px; }
     .contact-hit {
       text-align: left;
@@ -358,6 +353,7 @@ export class TicketChatComponent implements OnInit, OnDestroy {
   viewerUrl = '';
   viewerName = '';
   viewerId = '';
+  pane: 'details' | 'chat' = 'details';
   readonly statuses = ['Open', 'In Progress', 'Awaiting Feedback', 'Reopened', 'Closed'];
   private previews = new Map<string, string>();
   private sub = new Subscription();
@@ -375,7 +371,7 @@ export class TicketChatComponent implements OnInit, OnDestroy {
       this.load(ref);
     }));
     this.stopLive = this.tickets.connectLive((ref) => {
-      if (ref === this.ticketRef) this.load(ref);
+      if (ref === this.ticketRef) this.load(ref, true);
     });
     this.sub.add(this.store.visibleContacts.subscribe((rows) => {
       this.contacts = rows || [];
@@ -528,9 +524,35 @@ export class TicketChatComponent implements OnInit, OnDestroy {
     });
   }
 
-  isOwn(user: string): boolean {
+  initials(user: string): string {
+    const parts = (user || '?').split(/[\s.@]+/).filter(Boolean);
+    return ((parts[0]?.[0] || '') + (parts[1]?.[0] || '')).toUpperCase() || '?';
+  }
+
+  relativeTime(value: string): string {
+    const then = new Date(value).getTime();
+    if (!Number.isFinite(then)) return '';
+    const mins = Math.max(0, Math.round((Date.now() - then) / 60000));
+    if (mins < 1) return 'now';
+    if (mins < 60) return `${mins}m ago`;
+    const hours = Math.round(mins / 60);
+    if (hours < 24) return `${hours}h ago`;
+    const days = Math.round(hours / 24);
+    return `${days}d ago`;
+  }
+
+  canRemoveSubtask(item: TicketSubtask): boolean {
     const mine = (this.tickets.actor || '').trim().toLowerCase();
-    return !!mine && mine === (user || '').trim().toLowerCase();
+    return !!mine && mine === (item.added_by || '').trim().toLowerCase();
+  }
+
+  removeSubtask(item: TicketSubtask): void {
+    if (!this.ticket || !this.canRemoveSubtask(item)) return;
+    this.busy = true;
+    this.tickets.removeSubtask(this.ticket.pk, item.id).subscribe({
+      next: (updated) => { this.ticket = updated; this.busy = false; },
+      error: (err) => { this.busy = false; this.error = err?.error?.detail || 'Could not remove that subtask.'; },
+    });
   }
 
   bubbleColor(user: string): string {
@@ -596,10 +618,12 @@ export class TicketChatComponent implements OnInit, OnDestroy {
     }
   }
 
-  private load(ref: string): void {
-    this.loading = true;
-    this.error = '';
-    this.ticket = null;
+  private load(ref: string, silent = false): void {
+    if (!silent) {
+      this.loading = true;
+      this.error = '';
+      this.ticket = null;
+    }
     this.tickets.getTicket(ref).subscribe({
       next: (ticket) => {
         this.ticket = ticket;

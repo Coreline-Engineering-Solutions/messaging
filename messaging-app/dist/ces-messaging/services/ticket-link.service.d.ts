@@ -37,6 +37,7 @@ export interface TicketSubtask {
     id: string;
     title: string;
     done?: boolean;
+    added_by?: string;
 }
 export declare class TicketLinkService {
     private http;
@@ -62,6 +63,7 @@ export declare class TicketLinkService {
     setStatus(pk: number, ticketStatus: string): Observable<LinkedTicket>;
     addSubtask(pk: number, title: string): Observable<LinkedTicket>;
     setSubtaskDone(pk: number, subtaskId: string, done: boolean): Observable<LinkedTicket>;
+    removeSubtask(pk: number, subtaskId: string): Observable<LinkedTicket>;
     addMember(pk: number, email: string): Observable<LinkedTicket>;
     removeMember(pk: number, email: string): Observable<LinkedTicket>;
     connectLive(onTicket: (ticketRef: string) => void): () => void;

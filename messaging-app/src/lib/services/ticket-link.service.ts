@@ -40,6 +40,7 @@ export interface TicketSubtask {
   id: string;
   title: string;
   done?: boolean;
+  added_by?: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -153,6 +154,13 @@ export class TicketLinkService {
     return this.http.patch<LinkedTicket>(`${this.base()}/tickets/${pk}/subtasks/${encodeURIComponent(subtaskId)}`, {
       done,
     }, { headers: this.headers() });
+  }
+
+  removeSubtask(pk: number, subtaskId: string): Observable<LinkedTicket> {
+    return this.http.delete<LinkedTicket>(
+      `${this.base()}/tickets/${pk}/subtasks/${encodeURIComponent(subtaskId)}`,
+      { headers: this.headers() },
+    );
   }
 
   addMember(pk: number, email: string): Observable<LinkedTicket> {
