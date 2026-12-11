@@ -21,6 +21,7 @@ export declare class TicketLoggerComponent implements OnInit {
     tool: string;
     comments: string;
     selectedFiles: File[];
+    dropHover: boolean;
     subtaskDrafts: Array<{
         title: string;
         priority: 'Low' | 'Med' | 'High';
@@ -31,6 +32,12 @@ export declare class TicketLoggerComponent implements OnInit {
     toolLabel(name: string): string;
     onTypeChange(): void;
     onFileSelect(event: Event): void;
+    onFormPaste(event: ClipboardEvent): void;
+    onDragOver(event: DragEvent): void;
+    onDragLeave(event: DragEvent): void;
+    onDrop(event: DragEvent): void;
+    removeFile(index: number, event: Event): void;
+    private addFiles;
     addSubtask(): void;
     removeSubtask(index: number): void;
     submit(): void;
