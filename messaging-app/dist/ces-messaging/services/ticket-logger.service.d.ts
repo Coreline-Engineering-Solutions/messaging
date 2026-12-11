@@ -4,6 +4,10 @@ import { MessagingConfig } from '../messaging.config';
 import { AuthService } from './auth.service';
 import { TicketDomainOption } from '../utils/ticket-form-options';
 import * as i0 from "@angular/core";
+export interface TicketLogSubtask {
+    title: string;
+    priority: 'Low' | 'Med' | 'High';
+}
 export interface TicketLogPayload {
     type: string;
     type_detail: string;
@@ -13,6 +17,7 @@ export interface TicketLogPayload {
     user_requested: string;
     attachment_ids?: string[];
     filenames?: string[];
+    subtasks?: TicketLogSubtask[];
 }
 export interface TicketLogResult {
     ticket_ref: string;

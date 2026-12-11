@@ -65,6 +65,31 @@ import { TicketDomainOption, detailsForType } from '../../utils/ticket-form-opti
         placeholder="Describe the issue, steps to reproduce, expected vs actual behaviour..."
       ></textarea>
 
+      <label class="ticket-log-label">Subitems</label>
+      <div class="ticket-log-subtasks">
+        <div class="ticket-log-subtask" *ngFor="let draft of subtaskDrafts; let i = index">
+          <span class="ticket-log-subtask-num">{{ i + 1 }}.</span>
+          <input
+            type="text"
+            [(ngModel)]="draft.title"
+            [name]="'subtask-' + i"
+            placeholder="Subitem, e.g. API endpoint for exports"
+            maxlength="300"
+            [disabled]="submitting || loading"
+          />
+          <button type="button" class="ticket-log-subtask-remove" (click)="removeSubitem(i)" title="Remove subitem" [disabled]="submitting">
+            <mat-icon>close</mat-icon>
+          </button>
+        </div>
+        <button type="button" class="ticket-log-subtask-add" (click)="addSubitem()" [disabled]="submitting || loading">
+          <mat-icon>add</mat-icon>
+          Add subitem
+        </button>
+        <p class="ticket-log-hint" *ngIf="subtaskDrafts.length">
+          Subitems are tracked on the ticket and must all be ticked off before the ticket can close.
+        </p>
+      </div>
+
       <label class="ticket-log-label">Attachments</label>
       <div class="ticket-log-upload" (click)="fileInput.click()">
         <div class="ticket-log-upload-icon" aria-hidden="true">↑</div>
@@ -185,6 +210,60 @@ import { TicketDomainOption, detailsForType } from '../../utils/ticket-form-opti
       word-break: break-word;
     }
 
+    .ticket-log-subtasks {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .ticket-log-subtask {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .ticket-log-subtask-num {
+      flex: 0 0 auto;
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.65);
+    }
+
+    .ticket-log-subtask input {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .ticket-log-subtask-remove,
+    .ticket-log-subtask-add {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.06);
+      color: rgba(255, 255, 255, 0.9);
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .ticket-log-subtask-remove {
+      padding: 6px;
+    }
+
+    .ticket-log-subtask-add {
+      align-self: flex-start;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .ticket-log-subtask-remove mat-icon,
+    .ticket-log-subtask-add mat-icon {
+      font-size: 14px;
+      width: 14px;
+      height: 14px;
+    }
+
     .ticket-log-submit {
       margin-top: 8px;
       display: inline-flex;
@@ -249,6 +328,7 @@ export class TicketLoggerComponent implements OnInit {
   tool = '';
   comments = '';
   selectedFiles: File[] = [];
+  subtaskDrafts: Array<{ title: string; priority: 'Low' | 'Med' | 'High' }> = [];
 
   constructor(private logger: TicketLoggerService) {}
 
@@ -289,6 +369,14 @@ export class TicketLoggerComponent implements OnInit {
     }
   }
 
+  addSubitem(): void {
+    this.subtaskDrafts.push({ title: '', priority: 'Med' });
+  }
+
+  removeSubitem(index: number): void {
+    this.subtaskDrafts.splice(index, 1);
+  }
+
   submit(): void {
     this.formError = '';
     if (!this.type) {
@@ -325,6 +413,9 @@ export class TicketLoggerComponent implements OnInit {
           user_requested: this.reporter || 'Unknown',
           attachment_ids: uploaded.map((file) => file.file_id),
           filenames: uploaded.map((file) => file.filename),
+          subtasks: this.subtaskDrafts
+            .map((draft) => ({ title: draft.title.trim(), priority: draft.priority }))
+            .filter((draft) => !!draft.title),
         }).subscribe({
           next: (result) => {
             this.submitting = false;
@@ -352,6 +443,7 @@ export class TicketLoggerComponent implements OnInit {
     this.tool = '';
     this.comments = '';
     this.selectedFiles = [];
+    this.subtaskDrafts = [];
     this.formError = '';
   }
 }
