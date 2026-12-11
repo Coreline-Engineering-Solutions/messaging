@@ -153,7 +153,7 @@ import { dragHasFiles, filesFromClipboard } from '../../utils/clipboard-files';
       width: 100%;
       box-sizing: border-box;
       border: 1px solid rgba(255, 255, 255, 0.18);
-      background: rgba(255, 255, 255, 0.06);
+      background: #0d2540;
       color: #fff;
       border-radius: 8px;
       padding: 8px 10px;
@@ -162,8 +162,14 @@ import { dragHasFiles, filesFromClipboard } from '../../utils/clipboard-files';
     }
 
     select option {
-      color: #0f172a;
-      background-color: #ffffff;
+      color: #fff;
+      background-color: #0d2540;
+    }
+
+    select option:checked,
+    select option:hover {
+      color: #fff;
+      background-color: #1a5fa8;
     }
 
     textarea {
