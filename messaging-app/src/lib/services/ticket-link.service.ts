@@ -162,6 +162,13 @@ export class TicketLinkService {
     return this.http.post<LinkedTicket>(`${this.base()}/tickets/${pk}/members`, { email }, { headers: this.headers() });
   }
 
+  removeMember(pk: number, email: string): Observable<LinkedTicket> {
+    return this.http.request<LinkedTicket>('DELETE', `${this.base()}/tickets/${pk}/members`, {
+      body: { email },
+      headers: this.headers(),
+    });
+  }
+
   connectLive(onTicket: (ticketRef: string) => void): () => void {
     const httpBase = this.base();
     const gid = this.auth.sessionGid;

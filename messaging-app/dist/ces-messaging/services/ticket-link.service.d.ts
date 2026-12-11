@@ -63,6 +63,7 @@ export declare class TicketLinkService {
     addSubtask(pk: number, title: string): Observable<LinkedTicket>;
     setSubtaskDone(pk: number, subtaskId: string, done: boolean): Observable<LinkedTicket>;
     addMember(pk: number, email: string): Observable<LinkedTicket>;
+    removeMember(pk: number, email: string): Observable<LinkedTicket>;
     connectLive(onTicket: (ticketRef: string) => void): () => void;
     uploadFiles(files: File[]): Observable<{
         file_id: string;

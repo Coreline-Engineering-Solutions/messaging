@@ -1,5 +1,6 @@
 import { OnDestroy, OnInit } from '@angular/core';
 import { MessagingStoreService } from '../../services/messaging-store.service';
+import { Contact } from '../../models/messaging.models';
 import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/ticket-link.service';
 import * as i0 from "@angular/core";
 /**
@@ -17,7 +18,11 @@ export declare class TicketChatComponent implements OnInit, OnDestroy {
     draft: string;
     commentFiles: File[];
     subtaskTitle: string;
-    memberEmail: string;
+    peopleQuery: string;
+    contacts: Contact[];
+    viewerUrl: string;
+    viewerName: string;
+    viewerId: string;
     readonly statuses: string[];
     private previews;
     private sub;
@@ -30,7 +35,13 @@ export declare class TicketChatComponent implements OnInit, OnDestroy {
     changeStatus(next: string): void;
     addSubtask(): void;
     toggleSubtask(item: TicketSubtask): void;
-    addMember(): void;
+    get contactMatches(): Contact[];
+    contactLabel(contact: Contact): string;
+    addContact(contact: Contact): void;
+    addMember(email: string): void;
+    removeMember(email: string): void;
+    growComposer(event: Event): void;
+    viewFile(fileId: string, filename?: string): void;
     back(): void;
     onCommentFiles(event: Event): void;
     onTicketFiles(event: Event): void;
