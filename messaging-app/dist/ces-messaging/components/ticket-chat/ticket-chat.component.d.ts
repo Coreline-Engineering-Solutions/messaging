@@ -1,4 +1,4 @@
-import { EventEmitter, OnDestroy, OnInit } from '@angular/core';
+import { OnDestroy, OnInit } from '@angular/core';
 import { MessagePayload, MessageTextPayload } from '../message-input/message-input.component';
 import { MessagingStoreService } from '../../services/messaging-store.service';
 import { Contact } from '../../models/messaging.models';
@@ -11,7 +11,6 @@ import * as i0 from "@angular/core";
 export declare class TicketChatComponent implements OnInit, OnDestroy {
     private store;
     private tickets;
-    lightboxOpen: EventEmitter<string>;
     ticketRef: string;
     ticket: LinkedTicket | null;
     loading: boolean;
@@ -23,9 +22,6 @@ export declare class TicketChatComponent implements OnInit, OnDestroy {
     subtaskTitle: string;
     peopleQuery: string;
     contacts: Contact[];
-    viewerUrl: string;
-    viewerName: string;
-    viewerId: string;
     dropHover: boolean;
     pane: 'details' | 'chat';
     readonly statuses: string[];
@@ -49,7 +45,6 @@ export declare class TicketChatComponent implements OnInit, OnDestroy {
     addMember(email: string): void;
     removeMember(email: string): void;
     growComposer(event: Event): void;
-    viewFile(fileId: string, filename?: string): void;
     back(): void;
     onCommentFiles(event: Event): void;
     onTicketFiles(event: Event): void;
@@ -73,5 +68,5 @@ export declare class TicketChatComponent implements OnInit, OnDestroy {
     private load;
     private loadMemberCandidates;
     static ɵfac: i0.ɵɵFactoryDeclaration<TicketChatComponent, never>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TicketChatComponent, "app-ticket-chat", never, {}, { "lightboxOpen": "lightboxOpen"; }, never, never, true, never>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TicketChatComponent, "app-ticket-chat", never, {}, {}, never, never, true, never>;
 }

@@ -1,4 +1,4 @@
-import { Component, EventEmitter, OnDestroy, OnInit, Output } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
@@ -76,13 +76,12 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
         <p class="empty" *ngIf="!ticket.attachments?.length">No files on this ticket yet.</p>
         <div class="attach-grid" *ngIf="ticket.attachments?.length">
           <div class="media-wrapper" *ngFor="let file of ticket.attachments">
-            <img *ngIf="isImage(file.filename) && preview(file.file_id) as src" [src]="src" class="media-img" [alt]="file.filename || 'Image'" (click)="viewFile(file.file_id, file.filename)" />
+            <img *ngIf="isImage(file.filename) && preview(file.file_id) as src" [src]="src" class="media-img" [alt]="file.filename || 'Image'" />
             <div class="file-fallback" *ngIf="!isImage(file.filename) || !preview(file.file_id)">
               <mat-icon>attach_file</mat-icon>
               <span>{{ file.filename || 'File' }}</span>
             </div>
             <div class="attachment-actions">
-              <button type="button" *ngIf="isImage(file.filename)" title="Open image" (click)="viewFile(file.file_id, file.filename)"><mat-icon>open_in_full</mat-icon></button>
               <button type="button" title="Download" (click)="download(file.file_id, file.filename)"><mat-icon>download</mat-icon></button>
             </div>
           </div>
@@ -155,16 +154,12 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
                   [src]="src"
                   class="media-img"
                   [alt]="file.filename || 'Image'"
-                  (click)="viewFile(file.file_id, file.filename)"
                 />
                 <div class="file-fallback" *ngIf="!isImage(file.filename) || !preview(file.file_id)">
                   <mat-icon>attach_file</mat-icon>
                   <span>{{ file.filename || 'File' }}</span>
                 </div>
                 <div class="attachment-actions">
-                  <button type="button" *ngIf="isImage(file.filename)" title="Open image" (click)="viewFile(file.file_id, file.filename)">
-                    <mat-icon>open_in_full</mat-icon>
-                  </button>
                   <button type="button" title="Download" (click)="download(file.file_id, file.filename)">
                     <mat-icon>download</mat-icon>
                   </button>
@@ -186,13 +181,6 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
       <ng-template #ticketState>
         <div class="empty">{{ error || (loading ? 'Loading ticket...' : 'Ticket not available.') }}</div>
       </ng-template>
-      <div class="viewer" *ngIf="viewerUrl" (click)="viewerUrl = ''">
-        <img [src]="viewerUrl" [alt]="viewerName" (click)="$event.stopPropagation()" />
-        <div class="viewer-actions" (click)="$event.stopPropagation()">
-          <button type="button" class="icon-btn" title="Download" (click)="download(viewerId, viewerName)"><mat-icon>download</mat-icon></button>
-          <button type="button" class="icon-btn" title="Close" (click)="viewerUrl = ''"><mat-icon>close</mat-icon></button>
-        </div>
-      </div>
     </div>
   `,
   styles: [`
@@ -363,24 +351,10 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
     .pending span { background: rgba(255,255,255,0.08); border-radius: 999px; padding: 3px 8px; max-width: 100%; overflow-wrap: anywhere; }
     .error { color: #fca5a5; font-size: 12px; margin: 8px 0 0; }
     .empty { padding: 4px 0; }
-    .viewer {
-      position: absolute;
-      inset: 0;
-      background: rgba(0,0,0,0.82);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      z-index: 5;
-    }
-    .viewer img { max-width: 92%; max-height: 75%; object-fit: contain; }
-    .viewer-actions { display: flex; gap: 8px; }
     :host { position: relative; }
   `],
 })
 export class TicketChatComponent implements OnInit, OnDestroy {
-  @Output() lightboxOpen = new EventEmitter<string>();
   ticketRef = '';
   ticket: LinkedTicket | null = null;
   loading = false;
@@ -392,9 +366,6 @@ export class TicketChatComponent implements OnInit, OnDestroy {
   subtaskTitle = '';
   peopleQuery = '';
   contacts: Contact[] = [];
-  viewerUrl = '';
-  viewerName = '';
-  viewerId = '';
   dropHover = false;
   pane: 'details' | 'chat' = 'details';
   readonly statuses = ['Open', 'In Progress', 'Awaiting Feedback', 'Reopened', 'Closed'];
@@ -534,28 +505,6 @@ export class TicketChatComponent implements OnInit, OnDestroy {
     const area = event.target as HTMLTextAreaElement;
     area.style.height = 'auto';
     area.style.height = Math.min(area.scrollHeight, 140) + 'px';
-  }
-
-  viewFile(fileId: string, filename?: string): void {
-    const open = (url: string) => {
-      if (!url) return;
-      this.viewerUrl = url;
-      this.lightboxOpen.emit(url);
-    };
-    const ready = this.preview(fileId);
-    if (ready) {
-      open(ready);
-      return;
-    }
-    this.tickets.fileDataUrl(fileId).subscribe({
-      next: (url) => {
-        this.previews.set(fileId, url);
-        open(url);
-      },
-      error: () => {
-        this.error = 'Could not open that image.';
-      },
-    });
   }
 
   back(): void {

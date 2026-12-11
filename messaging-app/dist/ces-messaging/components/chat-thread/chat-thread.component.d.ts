@@ -1,4 +1,4 @@
-import { OnInit, OnDestroy, QueryList, ElementRef, AfterViewChecked, ChangeDetectorRef, EventEmitter } from '@angular/core';
+import { OnInit, OnDestroy, QueryList, ElementRef, AfterViewChecked, ChangeDetectorRef } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { MessagingStoreService } from '../../services/messaging-store.service';
 import { MessagingApiService } from '../../services/messaging-api.service';
@@ -18,7 +18,6 @@ export declare class ChatThreadComponent implements OnInit, OnDestroy, AfterView
     threadRoot: ElementRef<HTMLElement>;
     inlineEditTextareas: QueryList<ElementRef<HTMLTextAreaElement>>;
     messageInput?: MessageInputComponent;
-    lightboxOpen: EventEmitter<string>;
     messages: Message[];
     visibleContacts: Contact[];
     conversationName: string;
@@ -191,5 +190,5 @@ export declare class ChatThreadComponent implements OnInit, OnDestroy, AfterView
     toggleReaction(emoji: string, messageId: string): void;
     getReactorTooltip(reaction: any): string;
     static ɵfac: i0.ɵɵFactoryDeclaration<ChatThreadComponent, never>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<ChatThreadComponent, "app-chat-thread", never, {}, { "lightboxOpen": "lightboxOpen"; }, never, never, true, never>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<ChatThreadComponent, "app-chat-thread", never, {}, {}, never, never, true, never>;
 }

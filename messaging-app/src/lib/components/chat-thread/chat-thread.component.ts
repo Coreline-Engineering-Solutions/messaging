@@ -1,6 +1,5 @@
 import {
   Component, OnInit, OnDestroy, ViewChild, ViewChildren, QueryList, ElementRef, AfterViewChecked, ChangeDetectorRef,
-  Output, EventEmitter,
 } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { CommonModule } from '@angular/common';
@@ -1520,7 +1519,6 @@ export class ChatThreadComponent implements OnInit, OnDestroy, AfterViewChecked 
   @ViewChild('threadRoot') threadRoot!: ElementRef<HTMLElement>;
   @ViewChildren('inlineEditTextarea') inlineEditTextareas!: QueryList<ElementRef<HTMLTextAreaElement>>;
   @ViewChild(MessageInputComponent) messageInput?: MessageInputComponent;
-  @Output() lightboxOpen = new EventEmitter<string>();
 
   messages: Message[] = [];
   visibleContacts: Contact[] = [];
@@ -2906,7 +2904,8 @@ export class ChatThreadComponent implements OnInit, OnDestroy, AfterViewChecked 
 
   openLightbox(dataUrl: string, event?: Event): void {
     event?.stopPropagation();
-    this.lightboxOpen.emit(dataUrl);
+    if (!dataUrl) return;
+    window.open(dataUrl, '_blank', 'noopener');
   }
 
   downloadAttachment(msg: Message, attachment: Attachment, event?: Event): void {
