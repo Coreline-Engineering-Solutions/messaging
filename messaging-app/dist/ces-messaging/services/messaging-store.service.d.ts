@@ -42,7 +42,7 @@ export declare class MessagingStoreService implements OnDestroy {
     readonly openChats: Observable<ChatWindow[]>;
     readonly visibleContacts: Observable<Contact[]>;
     readonly panelOpen: Observable<boolean>;
-    readonly activeView: Observable<"chat" | "inbox" | "new-conversation" | "group-manager" | "conversation-settings" | "ticket">;
+    readonly activeView: Observable<"inbox" | "chat" | "new-conversation" | "group-manager" | "conversation-settings" | "ticket">;
     readonly activeTicketRef: Observable<string>;
     readonly activeConversationId: Observable<string>;
     readonly totalUnread: Observable<number>;

@@ -2899,7 +2899,7 @@ class TicketNotificationService {
             .subscribe(() => {
             const next = this.tickets$.value.map((t) => t.ticket_ref === ticket.ticket_ref ? { ...t, is_seen: true } : t);
             this.tickets$.next(next);
-            this.fetchUnseenCount(email).subscribe();
+            this.unseenCount$.next(next.filter((item) => !item.is_seen).length);
         });
     }
     navigateToDashboard() {
@@ -2930,16 +2930,20 @@ class TicketNotificationService {
     applyLiveTicket(event) {
         const status = (event.ticket_status || '').trim().toLowerCase();
         if (event.ticket_ref && status === 'closed') {
-            this.tickets$.next(this.tickets$.value.filter((ticket) => ticket.ticket_ref !== event.ticket_ref));
+            const next = this.tickets$.value.filter((ticket) => ticket.ticket_ref !== event.ticket_ref);
+            this.tickets$.next(next);
+            this.unseenCount$.next(next.filter((ticket) => !ticket.is_seen).length);
         }
         else if (event.ticket_ref && status) {
             const rows = this.tickets$.value;
             const known = rows.some((ticket) => ticket.ticket_ref === event.ticket_ref);
-            this.tickets$.next(known
+            const next = known
                 ? rows.map((ticket) => ticket.ticket_ref === event.ticket_ref
                     ? { ...ticket, ticket_status: event.ticket_status, is_seen: false }
                     : ticket)
-                : rows);
+                : rows;
+            this.tickets$.next(next);
+            this.unseenCount$.next(next.filter((ticket) => !ticket.is_seen).length);
         }
         this.loadTickets();
     }
@@ -2956,7 +2960,11 @@ class TicketNotificationService {
             .get(`${this.apiBase()}/notifications/ticket-work/${encodeURIComponent(email)}`, {
             headers: this.sessionHeaders(),
         })
-            .pipe(tap((tickets) => this.tickets$.next(tickets || [])), catchError(() => {
+            .pipe(tap((tickets) => {
+            const rows = (tickets || []).filter((ticket) => (ticket.ticket_status || '').trim().toLowerCase() !== 'closed');
+            this.tickets$.next(rows);
+            this.unseenCount$.next(rows.filter((ticket) => !ticket.is_seen).length);
+        }), catchError(() => {
             this.tickets$.next([]);
             return of([]);
         }));
@@ -2966,15 +2974,7 @@ class TicketNotificationService {
             .get(`${this.apiBase()}/notifications/unseen-count/${encodeURIComponent(email)}`, {
             headers: this.sessionHeaders(),
         })
-            .pipe(tap((res) => {
-            this.unseenCount$.next(res?.count ?? 0);
-            if ((res?.count ?? 0) > 0 && this.tickets$.value.length === 0) {
-                this.fetchTickets(email).subscribe();
-            }
-        }), catchError(() => {
-            this.unseenCount$.next(0);
-            return of({ count: 0 });
-        }));
+            .pipe(tap(() => undefined), catchError(() => of({ count: 0 })));
     }
     getUserEmail() {
         const contactEmail = this.auth.currentContact?.email?.trim();
@@ -3063,7 +3063,7 @@ class FloatingButtonComponent {
         <span *ngIf="unreadCount > 0" class="badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
       </div>
     </div>
-  `, isInline: true, styles: [".floating-btn{position:fixed;bottom:20px;z-index:10000;cursor:pointer;-webkit-user-select:none;user-select:none}.floating-btn.side-right{right:20px}.floating-btn.side-left{left:20px}.fab-inner{width:44px;height:44px;border-radius:50%;background:#041322;border:2px solid rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;box-shadow:0 3px 16px #0009;transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease;position:relative}.fab-inner:hover{transform:scale(1.1);border-color:#fff6;box-shadow:0 4px 20px #000c}.fab-inner.has-unread{animation:pulse 2s infinite}.floating-btn.panel-open .fab-inner{background:#0a3d62;border-color:#ffffff59}.ces-logo{width:24px;height:24px}.badge{position:absolute;top:-4px;right:-4px;background:#ef4444;color:#fff;border-radius:10px;min-width:18px;height:18px;font-size:10px;font-weight:600;display:flex;align-items:center;justify-content:center;padding:0 4px;border:2px solid #fff}@keyframes pulse{0%,to{box-shadow:0 3px 16px #0009;border-color:#ffffff2e}50%{box-shadow:0 3px 24px #ffffff26;border-color:#fff6}}\n"], dependencies: [{ kind: "ngmodule", type: CommonModule }, { kind: "directive", type: i3.NgIf, selector: "[ngIf]", inputs: ["ngIf", "ngIfThen", "ngIfElse"] }] });
+  `, isInline: true, styles: [".floating-btn{position:fixed;bottom:20px;z-index:10000;cursor:pointer;-webkit-user-select:none;user-select:none}.floating-btn.side-right{right:20px}.floating-btn.side-left{left:20px}.fab-inner{width:44px;height:44px;border-radius:50%;background:#041322;border:2px solid rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;box-shadow:0 3px 16px #0009;transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease;position:relative}.fab-inner:hover{transform:scale(1.1);border-color:#fff6;box-shadow:0 4px 20px #000c}.fab-inner.has-unread{animation:pulse 2s infinite}.floating-btn.panel-open .fab-inner{background:#0a3d62;border-color:#ffffff59}.ces-logo{width:24px;height:24px}.badge{position:absolute;top:-8px;right:-6px;background:#ef4444;color:#fff;border-radius:10px;min-width:18px;height:18px;font-size:10px;font-weight:600;display:flex;align-items:center;justify-content:center;padding:0 4px;border:2px solid #fff}@keyframes pulse{0%,to{box-shadow:0 3px 16px #0009;border-color:#ffffff2e}50%{box-shadow:0 3px 24px #ffffff26;border-color:#fff6}}\n"], dependencies: [{ kind: "ngmodule", type: CommonModule }, { kind: "directive", type: i3.NgIf, selector: "[ngIf]", inputs: ["ngIf", "ngIfThen", "ngIfElse"] }] });
 }
 i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: FloatingButtonComponent, decorators: [{
             type: Component,
@@ -3087,7 +3087,7 @@ i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImpo
         <span *ngIf="unreadCount > 0" class="badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
       </div>
     </div>
-  `, styles: [".floating-btn{position:fixed;bottom:20px;z-index:10000;cursor:pointer;-webkit-user-select:none;user-select:none}.floating-btn.side-right{right:20px}.floating-btn.side-left{left:20px}.fab-inner{width:44px;height:44px;border-radius:50%;background:#041322;border:2px solid rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;box-shadow:0 3px 16px #0009;transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease;position:relative}.fab-inner:hover{transform:scale(1.1);border-color:#fff6;box-shadow:0 4px 20px #000c}.fab-inner.has-unread{animation:pulse 2s infinite}.floating-btn.panel-open .fab-inner{background:#0a3d62;border-color:#ffffff59}.ces-logo{width:24px;height:24px}.badge{position:absolute;top:-4px;right:-4px;background:#ef4444;color:#fff;border-radius:10px;min-width:18px;height:18px;font-size:10px;font-weight:600;display:flex;align-items:center;justify-content:center;padding:0 4px;border:2px solid #fff}@keyframes pulse{0%,to{box-shadow:0 3px 16px #0009;border-color:#ffffff2e}50%{box-shadow:0 3px 24px #ffffff26;border-color:#fff6}}\n"] }]
+  `, styles: [".floating-btn{position:fixed;bottom:20px;z-index:10000;cursor:pointer;-webkit-user-select:none;user-select:none}.floating-btn.side-right{right:20px}.floating-btn.side-left{left:20px}.fab-inner{width:44px;height:44px;border-radius:50%;background:#041322;border:2px solid rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;box-shadow:0 3px 16px #0009;transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease;position:relative}.fab-inner:hover{transform:scale(1.1);border-color:#fff6;box-shadow:0 4px 20px #000c}.fab-inner.has-unread{animation:pulse 2s infinite}.floating-btn.panel-open .fab-inner{background:#0a3d62;border-color:#ffffff59}.ces-logo{width:24px;height:24px}.badge{position:absolute;top:-8px;right:-6px;background:#ef4444;color:#fff;border-radius:10px;min-width:18px;height:18px;font-size:10px;font-weight:600;display:flex;align-items:center;justify-content:center;padding:0 4px;border:2px solid #fff}@keyframes pulse{0%,to{box-shadow:0 3px 16px #0009;border-color:#ffffff2e}50%{box-shadow:0 3px 24px #ffffff26;border-color:#fff6}}\n"] }]
         }], ctorParameters: () => [{ type: MessagingStoreService }, { type: TicketNotificationService }] });
 
 /** Bug details from domain.ticket_type_detail, used when the row has no category. */

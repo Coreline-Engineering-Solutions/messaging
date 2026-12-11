@@ -105,7 +105,7 @@ export class TicketNotificationService implements OnDestroy {
           t.ticket_ref === ticket.ticket_ref ? { ...t, is_seen: true } : t
         );
         this.tickets$.next(next);
-        this.fetchUnseenCount(email).subscribe();
+        this.unseenCount$.next(next.filter((item) => !item.is_seen).length);
       });
   }
 
@@ -136,15 +136,19 @@ export class TicketNotificationService implements OnDestroy {
   private applyLiveTicket(event: { ticket_ref: string; ticket_status: string }): void {
     const status = (event.ticket_status || '').trim().toLowerCase();
     if (event.ticket_ref && status === 'closed') {
-      this.tickets$.next(this.tickets$.value.filter((ticket) => ticket.ticket_ref !== event.ticket_ref));
+      const next = this.tickets$.value.filter((ticket) => ticket.ticket_ref !== event.ticket_ref);
+      this.tickets$.next(next);
+      this.unseenCount$.next(next.filter((ticket) => !ticket.is_seen).length);
     } else if (event.ticket_ref && status) {
       const rows = this.tickets$.value;
       const known = rows.some((ticket) => ticket.ticket_ref === event.ticket_ref);
-      this.tickets$.next(known
+      const next = known
         ? rows.map((ticket) => ticket.ticket_ref === event.ticket_ref
           ? { ...ticket, ticket_status: event.ticket_status, is_seen: false }
           : ticket)
-        : rows);
+        : rows;
+      this.tickets$.next(next);
+      this.unseenCount$.next(next.filter((ticket) => !ticket.is_seen).length);
     }
     this.loadTickets();
   }
@@ -165,7 +169,13 @@ export class TicketNotificationService implements OnDestroy {
         headers: this.sessionHeaders(),
       })
       .pipe(
-        tap((tickets) => this.tickets$.next(tickets || [])),
+        tap((tickets) => {
+          const rows = (tickets || []).filter(
+            (ticket) => (ticket.ticket_status || '').trim().toLowerCase() !== 'closed',
+          );
+          this.tickets$.next(rows);
+          this.unseenCount$.next(rows.filter((ticket) => !ticket.is_seen).length);
+        }),
         catchError(() => {
           this.tickets$.next([]);
           return of([]);
@@ -179,16 +189,8 @@ export class TicketNotificationService implements OnDestroy {
         headers: this.sessionHeaders(),
       })
       .pipe(
-        tap((res) => {
-          this.unseenCount$.next(res?.count ?? 0);
-          if ((res?.count ?? 0) > 0 && this.tickets$.value.length === 0) {
-            this.fetchTickets(email).subscribe();
-          }
-        }),
-        catchError(() => {
-          this.unseenCount$.next(0);
-          return of({ count: 0 });
-        })
+        tap(() => undefined),
+        catchError(() => of({ count: 0 }))
       );
   }
 

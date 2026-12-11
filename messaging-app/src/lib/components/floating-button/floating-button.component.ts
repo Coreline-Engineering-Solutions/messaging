@@ -83,8 +83,8 @@ import { SidebarSide } from '../../models/messaging.models';
 
     .badge {
       position: absolute;
-      top: -4px;
-      right: -4px;
+      top: -8px;
+      right: -6px;
       background: #ef4444;
       color: #fff;
       border-radius: 10px;
