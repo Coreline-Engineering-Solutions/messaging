@@ -5,12 +5,14 @@ import { InboxItem } from '../../models/messaging.models';
 import { TicketNotificationItem } from '../../models/ticket-notification.model';
 import * as i0 from "@angular/core";
 type InboxTab = 'all' | 'direct' | 'groups' | 'projects' | 'tickets' | 'settings';
+type TicketSection = 'available' | 'log';
 export declare class InboxListComponent implements OnInit, OnDestroy {
     private store;
     private ticketNotifications;
     inbox: InboxItem[];
     myTickets: TicketNotificationItem[];
     ticketUnseenCount: number;
+    ticketSection: TicketSection;
     searchQuery: string;
     activeTab: InboxTab;
     notificationVolume: number;
@@ -43,7 +45,11 @@ export declare class InboxListComponent implements OnInit, OnDestroy {
     createSubgroup(project: InboxItem, event: Event): void;
     setActiveTab(tab: InboxTab): void;
     private getSavedTab;
+    showAvailableTickets(): void;
+    onTicketLogged(): void;
     markTicketRead(ticket: TicketNotificationItem): void;
+    /** Open this ticket in the chat so it can be commented on and given files. */
+    openTicket(ticket: TicketNotificationItem, event: Event): void;
     goToTicketingDashboard(): void;
     formatTicketDate(value: string): string;
     toggleNotificationsMuted(): void;

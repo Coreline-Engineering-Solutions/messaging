@@ -1,0 +1,289 @@
+import { Component, EventEmitter, OnInit, Output } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { MatIconModule } from '@angular/material/icon';
+import { TicketLoggerService } from '../../services/ticket-logger.service';
+import { TicketDomainOption, detailsForType } from '../../utils/ticket-form-options';
+
+@Component({
+  selector: 'app-ticket-logger',
+  standalone: true,
+  imports: [CommonModule, FormsModule, MatIconModule],
+  template: `
+    <form class="ticket-log" (ngSubmit)="submit()" *ngIf="!createdRef">
+      <p class="ticket-log-error" *ngIf="loadError">{{ loadError }}</p>
+
+      <label class="ticket-log-label" for="ticket-log-type">
+        Type <span>*</span>
+      </label>
+      <select id="ticket-log-type" name="type" [(ngModel)]="type" (ngModelChange)="onTypeChange()" [disabled]="submitting || loading">
+        <option value="">Select type...</option>
+        <option *ngFor="let item of types" [value]="item.name">{{ item.name }}</option>
+      </select>
+
+      <ng-container *ngIf="detailOptions.length">
+        <label class="ticket-log-label" for="ticket-log-detail">
+          Detail <span>*</span>
+        </label>
+        <select id="ticket-log-detail" name="type_detail" [(ngModel)]="typeDetail" [disabled]="submitting || loading">
+          <option value="">Select detail...</option>
+          <option *ngFor="let item of detailOptions" [value]="item.name">{{ item.name }}</option>
+        </select>
+      </ng-container>
+
+      <label class="ticket-log-label" for="ticket-log-department">
+        Department <span>*</span>
+      </label>
+      <select id="ticket-log-department" name="department" [(ngModel)]="department" [disabled]="submitting || loading">
+        <option value="">Select department...</option>
+        <option *ngFor="let item of departments" [value]="item.name">{{ item.name }}</option>
+      </select>
+
+      <label class="ticket-log-label" for="ticket-log-tool">
+        Tool <span>*</span>
+      </label>
+      <select id="ticket-log-tool" name="tool" [(ngModel)]="tool" [disabled]="submitting || loading">
+        <option value="">Select tool...</option>
+        <option *ngFor="let item of tools" [value]="item.name">{{ toolLabel(item.name) }}</option>
+      </select>
+      <p class="ticket-log-hint" *ngIf="!loading && !tools.length && !loadError">
+        No tools are linked to your account.
+      </p>
+
+      <label class="ticket-log-label" for="ticket-log-comments">
+        Comments <span>*</span>
+      </label>
+      <textarea
+        id="ticket-log-comments"
+        name="comments"
+        rows="4"
+        [(ngModel)]="comments"
+        [disabled]="submitting || loading"
+        placeholder="What happened, and what did you expect?"
+      ></textarea>
+
+      <label class="ticket-log-label" for="ticket-log-reporter">Reported by</label>
+      <input id="ticket-log-reporter" type="text" [value]="reporter" readonly />
+
+      <p class="ticket-log-error" *ngIf="formError">{{ formError }}</p>
+
+      <button type="submit" class="ticket-log-submit" [disabled]="submitting || loading">
+        <mat-icon>add</mat-icon>
+        {{ submitting ? 'Logging...' : 'Log ticket' }}
+      </button>
+    </form>
+
+    <div class="ticket-log-done" *ngIf="createdRef">
+      <mat-icon>confirmation_number</mat-icon>
+      <p>Ticket <strong>{{ createdRef }}</strong> was logged.</p>
+      <button type="button" class="ticket-log-submit" (click)="logAnother()">Log another</button>
+    </div>
+  `,
+  styles: [`
+    .ticket-log,
+    .ticket-log-done {
+      margin: 8px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .ticket-log-label {
+      margin-top: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.8);
+    }
+
+    .ticket-log-label span {
+      color: #f87171;
+    }
+
+    select,
+    textarea,
+    input {
+      width: 100%;
+      box-sizing: border-box;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.06);
+      color: #fff;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+
+    select option {
+      color: #111;
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 72px;
+    }
+
+    input[readonly] {
+      color: rgba(255, 255, 255, 0.7);
+    }
+
+    .ticket-log-hint,
+    .ticket-log-error {
+      margin: 0;
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.65);
+    }
+
+    .ticket-log-error {
+      color: #fca5a5;
+    }
+
+    .ticket-log-submit {
+      margin-top: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      border: 1px solid rgba(127, 180, 255, 0.5);
+      background: rgba(26, 95, 168, 0.45);
+      color: #fff;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .ticket-log-submit:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+
+    .ticket-log-submit mat-icon,
+    .ticket-log-done mat-icon {
+      font-size: 16px;
+      width: 16px;
+      height: 16px;
+    }
+
+    .ticket-log-done {
+      align-items: flex-start;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(127, 180, 255, 0.35);
+      background: rgba(26, 95, 168, 0.18);
+      color: #fff;
+      font-size: 13px;
+    }
+
+    .ticket-log-done p {
+      margin: 0;
+    }
+  `],
+})
+export class TicketLoggerComponent implements OnInit {
+  @Output() logged = new EventEmitter<string>();
+
+  loading = false;
+  submitting = false;
+  loadError = '';
+  formError = '';
+  createdRef = '';
+  reporter = '';
+
+  types: TicketDomainOption[] = [];
+  details: TicketDomainOption[] = [];
+  departments: TicketDomainOption[] = [];
+  tools: TicketDomainOption[] = [];
+
+  type = '';
+  typeDetail = '';
+  department = '';
+  tool = '';
+  comments = '';
+
+  constructor(private logger: TicketLoggerService) {}
+
+  ngOnInit(): void {
+    this.reporter = this.logger.reporterEmail();
+    this.loading = true;
+    this.logger.loadFormOptions().subscribe({
+      next: (options) => {
+        this.types = options.types;
+        this.details = options.details;
+        this.departments = options.departments;
+        this.tools = options.tools;
+        this.loading = false;
+      },
+      error: (error) => {
+        this.loading = false;
+        this.loadError = this.logger.failureMessage(error);
+      },
+    });
+  }
+
+  get detailOptions(): TicketDomainOption[] {
+    return detailsForType(this.type, this.details);
+  }
+
+  toolLabel(name: string): string {
+    return name.replace(/_/g, ' ');
+  }
+
+  onTypeChange(): void {
+    this.typeDetail = '';
+  }
+
+  submit(): void {
+    this.formError = '';
+    if (!this.type) {
+      this.formError = 'Select a ticket type.';
+      return;
+    }
+    if (this.detailOptions.length && !this.typeDetail) {
+      this.formError = 'Select a type detail.';
+      return;
+    }
+    if (!this.department) {
+      this.formError = 'Select a department.';
+      return;
+    }
+    if (!this.tool) {
+      this.formError = this.tools.length ? 'Select a tool.' : 'No tools are linked to your account.';
+      return;
+    }
+    if (!this.comments.trim()) {
+      this.formError = 'Add a comment.';
+      return;
+    }
+
+    this.submitting = true;
+    this.logger.createTicket({
+      type: this.type,
+      type_detail: this.typeDetail || this.type,
+      department: this.department,
+      platform: this.tool,
+      comments: this.comments.trim(),
+      user_requested: this.reporter || 'Unknown',
+    }).subscribe({
+      next: (result) => {
+        this.submitting = false;
+        this.createdRef = result?.ticket_ref || '';
+        this.logged.emit(this.createdRef);
+      },
+      error: (error) => {
+        this.submitting = false;
+        this.formError = this.logger.failureMessage(error);
+      },
+    });
+  }
+
+  logAnother(): void {
+    this.createdRef = '';
+    this.type = '';
+    this.typeDetail = '';
+    this.department = '';
+    this.tool = '';
+    this.comments = '';
+    this.formError = '';
+  }
+}

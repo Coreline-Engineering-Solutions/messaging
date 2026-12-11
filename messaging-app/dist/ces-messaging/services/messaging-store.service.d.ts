@@ -17,6 +17,8 @@ export declare class MessagingStoreService implements OnDestroy {
     private visibleContacts$;
     private panelOpen$;
     private activeView$;
+    private activeTicketRef$;
+    private ticketReturnView;
     private sidebarSide$;
     private activeConversationId$;
     private pendingDmRecipient$;
@@ -40,7 +42,8 @@ export declare class MessagingStoreService implements OnDestroy {
     readonly openChats: Observable<ChatWindow[]>;
     readonly visibleContacts: Observable<Contact[]>;
     readonly panelOpen: Observable<boolean>;
-    readonly activeView: Observable<"inbox" | "chat" | "new-conversation" | "group-manager" | "conversation-settings">;
+    readonly activeView: Observable<"inbox" | "chat" | "new-conversation" | "group-manager" | "conversation-settings" | "ticket">;
+    readonly activeTicketRef: Observable<string>;
     readonly activeConversationId: Observable<string>;
     readonly totalUnread: Observable<number>;
     readonly loadingMessages: Observable<boolean>;
@@ -104,7 +107,10 @@ export declare class MessagingStoreService implements OnDestroy {
     };
     onButtonDragStart(): void;
     onButtonDragEnd(buttonX: number, buttonY: number): void;
-    setView(view: 'inbox' | 'chat' | 'new-conversation' | 'group-manager' | 'conversation-settings'): void;
+    setView(view: 'inbox' | 'chat' | 'new-conversation' | 'group-manager' | 'conversation-settings' | 'ticket'): void;
+    /** Open a ticket inside the chat so the conversation can reference and update it. */
+    openTicket(ticketRef: string): void;
+    closeTicket(): void;
     toggleSidebarSide(): void;
     setPanelFloating(isFloating: boolean): void;
     setNotificationVolume(volume: number): void;

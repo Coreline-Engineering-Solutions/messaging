@@ -5,7 +5,7 @@ import * as i0 from "@angular/core";
 export declare class ChatPanelComponent implements OnInit, OnDestroy {
     private store;
     isOpen: boolean;
-    activeView: 'inbox' | 'chat' | 'new-conversation' | 'group-manager' | 'conversation-settings';
+    activeView: 'inbox' | 'chat' | 'new-conversation' | 'group-manager' | 'conversation-settings' | 'ticket';
     wsStatus: string;
     side: SidebarSide;
     sidebarWidth: number;

@@ -1,0 +1,59 @@
+import { HttpClient } from '@angular/common/http';
+import { Observable } from 'rxjs';
+import { MessagingConfig } from '../messaging.config';
+import { AuthService } from './auth.service';
+import * as i0 from "@angular/core";
+export interface TicketFile {
+    file_id: string;
+    filename?: string;
+}
+export interface TicketComment {
+    message: string;
+    user: string;
+    timestamp: string;
+    attachments?: TicketFile[];
+}
+/** Enough of a ticket for the webview chat to show and update it. */
+export interface LinkedTicket {
+    pk: number;
+    ticket_ref: string;
+    type?: string;
+    type_detail?: string;
+    department?: string;
+    platform?: string;
+    comments?: string | null;
+    ticket_status?: string;
+    priority_level?: string;
+    person_responsible?: string;
+    user_requested?: string;
+    service_comments?: TicketComment[];
+    attachments?: TicketFile[] | null;
+}
+export declare class TicketLinkService {
+    private http;
+    private auth;
+    private config;
+    constructor(http: HttpClient, auth: AuthService, config: MessagingConfig);
+    get enabled(): boolean;
+    private base;
+    private headers;
+    get actor(): string;
+    listTickets(): Observable<LinkedTicket[]>;
+    getTicket(ticketRef: string): Observable<LinkedTicket>;
+    addComment(pk: number, message: string, files: {
+        file_id: string;
+        filename: string;
+    }[]): Observable<LinkedTicket>;
+    addAttachments(pk: number, files: {
+        file_id: string;
+        filename: string;
+    }[]): Observable<LinkedTicket>;
+    fileDataUrl(fileId: string): Observable<string>;
+    downloadFile(fileId: string, filename?: string): void;
+    uploadFiles(files: File[]): Observable<{
+        file_id: string;
+        filename: string;
+    }[]>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TicketLinkService, never>;
+    static ɵprov: i0.ɵɵInjectableDeclaration<TicketLinkService>;
+}

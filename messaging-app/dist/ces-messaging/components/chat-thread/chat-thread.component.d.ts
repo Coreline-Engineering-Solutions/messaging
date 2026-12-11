@@ -62,6 +62,11 @@ export declare class ChatThreadComponent implements OnInit, OnDestroy, AfterView
     private readonly maxMediaRequests;
     private lastMentionConversationId;
     private lastGroupMembershipVersion;
+    messageParts(text: string): {
+        text: string;
+        ticket: boolean;
+    }[];
+    openTicketRef(ticketRef: string, event: Event): void;
     constructor(store: MessagingStoreService, api: MessagingApiService, auth: AuthService, fileService: MessagingFileService, cdr: ChangeDetectorRef, sanitizer: DomSanitizer);
     ngOnInit(): void;
     ngAfterViewChecked(): void;

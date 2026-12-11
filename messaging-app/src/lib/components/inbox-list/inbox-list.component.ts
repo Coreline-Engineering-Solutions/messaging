@@ -10,13 +10,15 @@ import { MessagingStoreService } from '../../services/messaging-store.service';
 import { TicketNotificationService } from '../../services/ticket-notification.service';
 import { InboxItem, isProjectContainer, isProjectConversation, isProjectSubgroup } from '../../models/messaging.models';
 import { TicketNotificationItem } from '../../models/ticket-notification.model';
+import { TicketLoggerComponent } from '../ticket-logger/ticket-logger.component';
 
 type InboxTab = 'all' | 'direct' | 'groups' | 'projects' | 'tickets' | 'settings';
+type TicketSection = 'available' | 'log';
 
 @Component({
   selector: 'app-inbox-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, MatIconModule, MatButtonModule, MatRippleModule, MatTooltipModule],
+  imports: [CommonModule, FormsModule, MatIconModule, MatButtonModule, MatRippleModule, MatTooltipModule, TicketLoggerComponent],
   template: `
     <div class="inbox-container">
       <div *ngIf="activeTab !== 'settings' && activeTab !== 'tickets'" class="search-bar">
@@ -31,6 +33,30 @@ type InboxTab = 'all' | 'direct' | 'groups' | 'projects' | 'tickets' | 'settings
 
       <div class="conversation-list">
         <ng-container *ngIf="activeTab === 'tickets'">
+          <div class="ticket-section-tabs" role="tablist" aria-label="Ticket views">
+            <button
+              type="button"
+              class="ticket-section-tab"
+              [class.active]="ticketSection === 'available'"
+              (click)="showAvailableTickets()"
+            >
+              <mat-icon>confirmation_number</mat-icon>
+              Available
+            </button>
+            <button
+              type="button"
+              class="ticket-section-tab"
+              [class.active]="ticketSection === 'log'"
+              (click)="ticketSection = 'log'"
+            >
+              <mat-icon>add</mat-icon>
+              Log a ticket
+            </button>
+          </div>
+
+          <app-ticket-logger *ngIf="ticketSection === 'log'" (logged)="onTicketLogged()"></app-ticket-logger>
+
+          <ng-container *ngIf="ticketSection === 'available'">
           <div
             *ngFor="let ticket of myTickets"
             class="ticket-item"
@@ -66,6 +92,7 @@ type InboxTab = 'all' | 'direct' | 'groups' | 'projects' | 'tickets' | 'settings
             </div>
             <span class="ticket-unseen-dot" *ngIf="!ticket.is_seen"></span>
           </div>
+          </ng-container>
         </ng-container>
 
         <ng-container *ngIf="activeTab === 'projects' && projectGroupsEnabled">
@@ -414,6 +441,41 @@ WHERE status = 'Open';</code></pre>
       font-weight: 700;
       line-height: 14px;
       text-align: center;
+    }
+
+    .ticket-section-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin: 10px 12px 4px;
+    }
+
+    .ticket-section-tab {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      min-width: 0;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.06);
+      color: rgba(255, 255, 255, 0.78);
+      border-radius: 8px;
+      padding: 7px 8px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .ticket-section-tab mat-icon {
+      font-size: 15px;
+      width: 15px;
+      height: 15px;
+    }
+
+    .ticket-section-tab.active {
+      background: rgba(26, 95, 168, 0.4);
+      border-color: rgba(127, 180, 255, 0.5);
+      color: #fff;
     }
 
     .ticket-item {
@@ -980,6 +1042,7 @@ export class InboxListComponent implements OnInit, OnDestroy {
   inbox: InboxItem[] = [];
   myTickets: TicketNotificationItem[] = [];
   ticketUnseenCount = 0;
+  ticketSection: TicketSection = 'available';
   searchQuery = '';
   activeTab: InboxTab = 'all';
   notificationVolume = 0.35;
@@ -1001,7 +1064,7 @@ export class InboxListComponent implements OnInit, OnDestroy {
   }
 
   get ticketsTabVisible(): boolean {
-    return this.ticketNotifications.enabled && this.myTickets.length > 0;
+    return this.ticketNotifications.enabled;
   }
 
   get visibleTabCount(): number {
@@ -1025,11 +1088,9 @@ export class InboxListComponent implements OnInit, OnDestroy {
       let restoredTicketsTab = false;
       this.sub.add(this.ticketNotifications.tickets.subscribe((tickets) => {
         this.myTickets = tickets;
-        if (!restoredTicketsTab && restoreTicketsTab && tickets.length > 0) {
+        if (!restoredTicketsTab && restoreTicketsTab) {
           restoredTicketsTab = true;
           this.setActiveTab('tickets');
-        } else if (this.activeTab === 'tickets' && tickets.length === 0) {
-          this.setActiveTab('all');
         }
       }));
       this.sub.add(this.ticketNotifications.unseenCount.subscribe((count) => (this.ticketUnseenCount = count)));
@@ -1077,7 +1138,9 @@ export class InboxListComponent implements OnInit, OnDestroy {
 
   get showEmptyState(): boolean {
     if (this.activeTab === 'settings') return false;
-    if (this.activeTab === 'tickets') return this.myTickets.length === 0;
+    if (this.activeTab === 'tickets') {
+      return this.ticketSection === 'available' && this.myTickets.length === 0;
+    }
     if (this.activeTab === 'projects') return this.projectContainers.length === 0;
     return this.filteredInbox.length === 0;
   }
@@ -1158,6 +1221,15 @@ export class InboxListComponent implements OnInit, OnDestroy {
     return saved === 'direct' || saved === 'groups' || saved === 'projects' || saved === 'settings' || saved === 'all'
       ? saved
       : 'all';
+  }
+
+  showAvailableTickets(): void {
+    this.ticketSection = 'available';
+    this.ticketNotifications.loadTickets();
+  }
+
+  onTicketLogged(): void {
+    this.ticketNotifications.loadTickets();
   }
 
   markTicketRead(ticket: TicketNotificationItem): void {

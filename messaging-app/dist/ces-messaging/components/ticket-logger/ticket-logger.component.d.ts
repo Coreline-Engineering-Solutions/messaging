@@ -1,0 +1,32 @@
+import { EventEmitter, OnInit } from '@angular/core';
+import { TicketLoggerService } from '../../services/ticket-logger.service';
+import { TicketDomainOption } from '../../utils/ticket-form-options';
+import * as i0 from "@angular/core";
+export declare class TicketLoggerComponent implements OnInit {
+    private logger;
+    logged: EventEmitter<string>;
+    loading: boolean;
+    submitting: boolean;
+    loadError: string;
+    formError: string;
+    createdRef: string;
+    reporter: string;
+    types: TicketDomainOption[];
+    details: TicketDomainOption[];
+    departments: TicketDomainOption[];
+    tools: TicketDomainOption[];
+    type: string;
+    typeDetail: string;
+    department: string;
+    tool: string;
+    comments: string;
+    constructor(logger: TicketLoggerService);
+    ngOnInit(): void;
+    get detailOptions(): TicketDomainOption[];
+    toolLabel(name: string): string;
+    onTypeChange(): void;
+    submit(): void;
+    logAnother(): void;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TicketLoggerComponent, never>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TicketLoggerComponent, "app-ticket-logger", never, {}, { "logged": "logged"; }, never, never, true, never>;
+}

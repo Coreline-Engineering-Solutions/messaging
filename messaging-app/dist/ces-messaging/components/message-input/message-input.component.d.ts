@@ -1,4 +1,6 @@
 import { AfterViewInit, ElementRef, EventEmitter, OnChanges, OnDestroy, SimpleChanges } from '@angular/core';
+import { MessagingStoreService } from '../../services/messaging-store.service';
+import { LinkedTicket, TicketLinkService } from '../../services/ticket-link.service';
 import * as i0 from "@angular/core";
 export interface MessagePayload {
     text: string;
@@ -19,6 +21,8 @@ export interface MentionOption {
     token: string;
 }
 export declare class MessageInputComponent implements OnChanges, AfterViewInit, OnDestroy {
+    private tickets;
+    private store;
     conversationId: string | null;
     replyTo: ReplyPreview | null;
     enableMentions: boolean;
@@ -28,7 +32,12 @@ export declare class MessageInputComponent implements OnChanges, AfterViewInit, 
     replyCancelled: EventEmitter<void>;
     fileInput: ElementRef<HTMLInputElement>;
     messageTextarea: ElementRef<HTMLTextAreaElement>;
+    constructor(tickets: TicketLinkService, store: MessagingStoreService);
     messageText: string;
+    ticketPickerOpen: boolean;
+    ticketLoading: boolean;
+    ticketFilter: string;
+    ticketChoices: LinkedTicket[];
     selectedFiles: File[];
     textareaHeight: number;
     mentionSuggestions: MentionOption[];
@@ -49,6 +58,11 @@ export declare class MessageInputComponent implements OnChanges, AfterViewInit, 
     ngOnChanges(changes: SimpleChanges): void;
     ngAfterViewInit(): void;
     ngOnDestroy(): void;
+    get ticketsEnabled(): boolean;
+    get filteredTickets(): LinkedTicket[];
+    toggleTicketPicker(): void;
+    insertTicket(ticketRef: string): void;
+    openTicket(ticketRef: string): void;
     get canSend(): boolean;
     send(): void;
     private resetComposer;
