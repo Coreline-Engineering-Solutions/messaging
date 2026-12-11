@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Observable, forkJoin } from 'rxjs';
+import { Observable, forkJoin, of } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { MESSAGING_CONFIG, MessagingConfig } from '../messaging.config';
 import { AuthService } from './auth.service';
@@ -13,6 +13,8 @@ export interface TicketLogPayload {
   platform: string;
   comments: string;
   user_requested: string;
+  attachment_ids?: string[];
+  filenames?: string[];
 }
 
 export interface TicketLogResult {
@@ -57,6 +59,25 @@ export class TicketLoggerService {
     );
   }
 
+  uploadFiles(files: File[]): Observable<{ file_id: string; filename: string }[]> {
+    if (!files.length) return of([]);
+    const headers = this.sessionHeaders();
+    return forkJoin(files.map((file) => {
+      const body = new FormData();
+      body.append('file', file, file.name);
+      body.append('category', 'ticket_attachments');
+      return this.http.post<{ file_id?: string }>(`${this.apiBase()}/storage/upload`, body, { headers }).pipe(
+        map((result) => {
+          const fileId = (result?.file_id || '').trim();
+          if (!fileId) {
+            throw new Error(`Upload did not return a file id for ${file.name}`);
+          }
+          return { file_id: fileId, filename: file.name };
+        })
+      );
+    }));
+  }
+
   createTicket(payload: TicketLogPayload): Observable<TicketLogResult> {
     return this.http.post<TicketLogResult>(`${this.apiBase()}/tickets`, payload, {
       headers: this.sessionHeaders(),
@@ -76,6 +97,9 @@ export class TicketLoggerService {
       ? (typeof error.error?.detail === 'string' ? error.error.detail : '')
       : '';
     if (detail) return detail;
+    if (error instanceof Error && error.message && !(error instanceof HttpErrorResponse)) {
+      return error.message;
+    }
     if (status === 400 || status === 401) {
       return 'Your session is not valid for tickets. Sign out and sign in again, then try again.';
     }

@@ -50,20 +50,30 @@ import { TicketDomainOption, detailsForType } from '../../utils/ticket-form-opti
         No tools are linked to your account.
       </p>
 
-      <label class="ticket-log-label" for="ticket-log-comments">
-        Comments <span>*</span>
+      <label class="ticket-log-label" for="ticket-log-reporter">
+        Reported by <span>*</span>
       </label>
+      <input id="ticket-log-reporter" type="text" [value]="reporter" readonly />
+
+      <label class="ticket-log-label" for="ticket-log-comments">Comments</label>
       <textarea
         id="ticket-log-comments"
         name="comments"
         rows="4"
         [(ngModel)]="comments"
         [disabled]="submitting || loading"
-        placeholder="What happened, and what did you expect?"
+        placeholder="Describe the issue, steps to reproduce, expected vs actual behaviour..."
       ></textarea>
 
-      <label class="ticket-log-label" for="ticket-log-reporter">Reported by</label>
-      <input id="ticket-log-reporter" type="text" [value]="reporter" readonly />
+      <label class="ticket-log-label">Attachments</label>
+      <div class="ticket-log-upload" (click)="fileInput.click()">
+        <div class="ticket-log-upload-icon" aria-hidden="true">↑</div>
+        <div class="ticket-log-upload-text">Click to upload files or screenshots</div>
+        <div class="ticket-log-files" *ngIf="selectedFiles.length">
+          <div class="ticket-log-file" *ngFor="let file of selectedFiles">{{ file.name }}</div>
+        </div>
+      </div>
+      <input #fileInput type="file" multiple hidden (change)="onFileSelect($event)" [disabled]="submitting || loading" />
 
       <p class="ticket-log-error" *ngIf="formError">{{ formError }}</p>
 
@@ -137,6 +147,44 @@ import { TicketDomainOption, detailsForType } from '../../utils/ticket-form-opti
       color: #fca5a5;
     }
 
+    .ticket-log-upload {
+      border: 2px dashed rgba(255, 255, 255, 0.15);
+      border-radius: 10px;
+      padding: 16px;
+      text-align: center;
+      cursor: pointer;
+      background: rgba(0, 0, 0, 0.15);
+    }
+
+    .ticket-log-upload-icon {
+      font-size: 24px;
+      line-height: 1;
+      margin-bottom: 6px;
+    }
+
+    .ticket-log-upload-text {
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.55);
+    }
+
+    .ticket-log-files {
+      margin-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .ticket-log-file {
+      background: rgba(37, 99, 235, 0.12);
+      border: 1px solid rgba(37, 99, 235, 0.25);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.8);
+      text-align: left;
+      word-break: break-word;
+    }
+
     .ticket-log-submit {
       margin-top: 8px;
       display: inline-flex;
@@ -200,6 +248,7 @@ export class TicketLoggerComponent implements OnInit {
   department = '';
   tool = '';
   comments = '';
+  selectedFiles: File[] = [];
 
   constructor(private logger: TicketLoggerService) {}
 
@@ -233,6 +282,13 @@ export class TicketLoggerComponent implements OnInit {
     this.typeDetail = '';
   }
 
+  onFileSelect(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    if (input.files && input.files.length > 0) {
+      this.selectedFiles = Array.from(input.files);
+    }
+  }
+
   submit(): void {
     this.formError = '';
     if (!this.type) {
@@ -257,18 +313,29 @@ export class TicketLoggerComponent implements OnInit {
     }
 
     this.submitting = true;
-    this.logger.createTicket({
-      type: this.type,
-      type_detail: this.typeDetail || this.type,
-      department: this.department,
-      platform: this.tool,
-      comments: this.comments.trim(),
-      user_requested: this.reporter || 'Unknown',
-    }).subscribe({
-      next: (result) => {
-        this.submitting = false;
-        this.createdRef = result?.ticket_ref || '';
-        this.logged.emit(this.createdRef);
+    const files = [...this.selectedFiles];
+    this.logger.uploadFiles(files).subscribe({
+      next: (uploaded) => {
+        this.logger.createTicket({
+          type: this.type,
+          type_detail: this.typeDetail || this.type,
+          department: this.department,
+          platform: this.tool,
+          comments: this.comments.trim(),
+          user_requested: this.reporter || 'Unknown',
+          attachment_ids: uploaded.map((file) => file.file_id),
+          filenames: uploaded.map((file) => file.filename),
+        }).subscribe({
+          next: (result) => {
+            this.submitting = false;
+            this.createdRef = result?.ticket_ref || '';
+            this.logged.emit(this.createdRef);
+          },
+          error: (error) => {
+            this.submitting = false;
+            this.formError = this.logger.failureMessage(error);
+          },
+        });
       },
       error: (error) => {
         this.submitting = false;
@@ -284,6 +351,7 @@ export class TicketLoggerComponent implements OnInit {
     this.department = '';
     this.tool = '';
     this.comments = '';
+    this.selectedFiles = [];
     this.formError = '';
   }
 }

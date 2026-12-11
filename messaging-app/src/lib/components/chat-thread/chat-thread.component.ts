@@ -2946,14 +2946,26 @@ export class ChatThreadComponent implements OnInit, OnDestroy, AfterViewChecked 
   }
 
   private triggerDownload(url: string, filename: string): void {
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename || 'attachment';
-    link.target = '_blank';
-    link.rel = 'noopener';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const save = (href: string, revoke?: string) => {
+      const link = document.createElement('a');
+      link.href = href;
+      link.download = filename || 'attachment';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      if (revoke) URL.revokeObjectURL(revoke);
+    };
+    if (!url.startsWith('data:')) {
+      save(url);
+      return;
+    }
+    fetch(url)
+      .then((response) => response.blob())
+      .then((blob) => {
+        const objectUrl = URL.createObjectURL(blob);
+        save(objectUrl, objectUrl);
+      })
+      .catch(() => save(url));
   }
 
   // ── Reactions ────────────────────────────────────────────────────────────

@@ -111,10 +111,22 @@ export class TicketLinkService {
     ).subscribe({
       next: (file) => {
         if (!file.base64_data) return;
-        const link = document.createElement('a');
-        link.href = `data:${file.mime_type || 'application/octet-stream'};base64,${file.base64_data}`;
-        link.download = filename || file.filename || 'attachment';
-        link.click();
+        const mime = file.mime_type || 'application/octet-stream';
+        const dataUrl = `data:${mime};base64,${file.base64_data}`;
+        const name = filename || file.filename || 'attachment';
+        fetch(dataUrl)
+          .then((response) => response.blob())
+          .then((blob) => {
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = name;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+          })
+          .catch(() => undefined);
       },
     });
   }

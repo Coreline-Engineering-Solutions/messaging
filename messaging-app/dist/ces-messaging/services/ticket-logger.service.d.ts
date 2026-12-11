@@ -11,6 +11,8 @@ export interface TicketLogPayload {
     platform: string;
     comments: string;
     user_requested: string;
+    attachment_ids?: string[];
+    filenames?: string[];
 }
 export interface TicketLogResult {
     ticket_ref: string;
@@ -27,6 +29,10 @@ export declare class TicketLoggerService {
         departments: TicketDomainOption[];
         tools: TicketDomainOption[];
     }>;
+    uploadFiles(files: File[]): Observable<{
+        file_id: string;
+        filename: string;
+    }[]>;
     createTicket(payload: TicketLogPayload): Observable<TicketLogResult>;
     reporterEmail(): string;
     failureMessage(error: unknown): string;

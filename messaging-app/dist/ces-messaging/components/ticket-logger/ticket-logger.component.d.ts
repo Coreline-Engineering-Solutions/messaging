@@ -20,11 +20,13 @@ export declare class TicketLoggerComponent implements OnInit {
     department: string;
     tool: string;
     comments: string;
+    selectedFiles: File[];
     constructor(logger: TicketLoggerService);
     ngOnInit(): void;
     get detailOptions(): TicketDomainOption[];
     toolLabel(name: string): string;
     onTypeChange(): void;
+    onFileSelect(event: Event): void;
     submit(): void;
     logAnother(): void;
     static ɵfac: i0.ɵɵFactoryDeclaration<TicketLoggerComponent, never>;
