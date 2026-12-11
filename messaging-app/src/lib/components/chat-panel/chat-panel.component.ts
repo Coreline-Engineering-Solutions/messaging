@@ -109,7 +109,7 @@ import { TicketChatComponent } from '../ticket-chat/ticket-chat.component';
         ></app-chat-thread>
         <app-new-conversation *ngIf="activeView === 'new-conversation'"></app-new-conversation>
         <app-group-manager *ngIf="activeView === 'group-manager'"></app-group-manager>
-        <app-ticket-chat *ngIf="activeView === 'ticket'"></app-ticket-chat>
+        <app-ticket-chat *ngIf="activeView === 'ticket'" (lightboxOpen)="openLightbox($event)"></app-ticket-chat>
       </div>
 
       <div *ngIf="toast" class="messaging-toast" [class.success]="toast.type === 'success'" [class.error]="toast.type === 'error'">

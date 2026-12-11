@@ -2696,21 +2696,19 @@ class TicketLinkService {
                 if (!file.base64_data)
                     return;
                 const mime = file.mime_type || 'application/octet-stream';
-                const dataUrl = `data:${mime};base64,${file.base64_data}`;
-                const name = filename || file.filename || 'attachment';
-                fetch(dataUrl)
-                    .then((response) => response.blob())
-                    .then((blob) => {
-                    const url = URL.createObjectURL(blob);
-                    const link = document.createElement('a');
-                    link.href = url;
-                    link.download = name;
-                    document.body.appendChild(link);
-                    link.click();
-                    document.body.removeChild(link);
-                    URL.revokeObjectURL(url);
-                })
-                    .catch(() => undefined);
+                const binary = atob(file.base64_data);
+                const bytes = new Uint8Array(binary.length);
+                for (let i = 0; i < binary.length; i += 1)
+                    bytes[i] = binary.charCodeAt(i);
+                const blob = new Blob([bytes], { type: mime });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = filename || file.filename || 'attachment';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url);
             },
         });
     }
@@ -8301,6 +8299,7 @@ i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImpo
 class TicketChatComponent {
     store;
     tickets;
+    lightboxOpen = new EventEmitter();
     ticketRef = '';
     ticket = null;
     loading = false;
@@ -8425,17 +8424,24 @@ class TicketChatComponent {
         area.style.height = Math.min(area.scrollHeight, 140) + 'px';
     }
     viewFile(fileId, filename) {
+        const open = (url) => {
+            if (!url)
+                return;
+            this.viewerUrl = url;
+            this.lightboxOpen.emit(url);
+        };
         const ready = this.preview(fileId);
-        this.viewerId = fileId;
-        this.viewerName = filename || 'Image';
         if (ready) {
-            this.viewerUrl = ready;
+            open(ready);
             return;
         }
         this.tickets.fileDataUrl(fileId).subscribe({
             next: (url) => {
                 this.previews.set(fileId, url);
-                this.viewerUrl = url;
+                open(url);
+            },
+            error: () => {
+                this.error = 'Could not open that image.';
             },
         });
     }
@@ -8469,31 +8475,45 @@ class TicketChatComponent {
             },
         });
     }
-    send() {
+    isOwn(user) {
+        const mine = (this.tickets.actor || '').trim().toLowerCase();
+        return !!mine && mine === (user || '').trim().toLowerCase();
+    }
+    bubbleColor(user) {
+        const colors = ['#0d2540', '#1d4e3a', '#4a2c4a', '#3d3a1f', '#1e3a5f', '#3a2a1a', '#243044', '#12343b'];
+        let hash = 0;
+        for (const ch of user || '?')
+            hash = (hash * 33 + ch.charCodeAt(0)) >>> 0;
+        return colors[hash % colors.length];
+    }
+    onText(payload) {
+        this.postMessage(payload.text, []);
+    }
+    onFiles(payload) {
+        this.postMessage(payload.text, payload.files);
+    }
+    postMessage(text, files) {
         if (!this.ticket || this.busy)
             return;
-        const text = this.draft.trim();
-        if (!text && this.commentFiles.length === 0)
+        const body = (text || '').trim();
+        if (!body && files.length === 0)
             return;
-        const files = [...this.commentFiles];
         this.busy = true;
         this.error = '';
-        this.tickets.uploadFiles(files).pipe(switchMap((uploaded) => this.tickets.addComment(this.ticket.pk, text, uploaded))).subscribe({
+        this.tickets.uploadFiles(files).pipe(switchMap((uploaded) => this.tickets.addComment(this.ticket.pk, body, uploaded))).subscribe({
             next: (updated) => {
                 this.ticket = updated;
-                this.draft = '';
-                this.commentFiles = [];
                 this.busy = false;
                 this.loadImagePreviews(updated);
             },
             error: () => {
                 this.busy = false;
-                this.error = 'Could not post that comment.';
+                this.error = 'Could not post that message.';
             },
         });
     }
     isImage(filename) {
-        return !!filename && /\.(png|jpe?g|gif|bmp|webp|svg|ico|tiff)$/i.test(filename);
+        return !!filename && /\.(png|jpe?g|gif|bmp|webp|svg|ico|tiff?)$/i.test(filename);
     }
     preview(fileId) {
         return this.previews.get(fileId) || null;
@@ -8533,7 +8553,7 @@ class TicketChatComponent {
         });
     }
     static ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketChatComponent, deps: [{ token: MessagingStoreService }, { token: TicketLinkService }], target: i0.ɵɵFactoryTarget.Component });
-    static ɵcmp = i0.ɵɵngDeclareComponent({ minVersion: "14.0.0", version: "17.3.12", type: TicketChatComponent, isStandalone: true, selector: "app-ticket-chat", ngImport: i0, template: `
+    static ɵcmp = i0.ɵɵngDeclareComponent({ minVersion: "14.0.0", version: "17.3.12", type: TicketChatComponent, isStandalone: true, selector: "app-ticket-chat", outputs: { lightboxOpen: "lightboxOpen" }, ngImport: i0, template: `
     <div class="ticket-chat">
       <div class="ticket-header">
         <button mat-icon-button type="button" (click)="back()" title="Back">
@@ -8558,15 +8578,18 @@ class TicketChatComponent {
           <input #ticketFileInput type="file" multiple hidden (change)="onTicketFiles($event)" />
         </div>
         <p class="empty" *ngIf="!ticket.attachments?.length">No files on this ticket yet.</p>
-        <div class="file-row" *ngFor="let file of ticket.attachments">
-          <mat-icon>attach_file</mat-icon>
-          <span class="file-name">{{ file.filename || 'File' }}</span>
-          <button type="button" class="icon-btn" *ngIf="isImage(file.filename)" title="View" (click)="viewFile(file.file_id, file.filename)">
-            <mat-icon>visibility</mat-icon>
-          </button>
-          <button type="button" class="icon-btn" title="Download" (click)="download(file.file_id, file.filename)">
-            <mat-icon>download</mat-icon>
-          </button>
+        <div class="attach-grid" *ngIf="ticket.attachments?.length">
+          <div class="media-wrapper" *ngFor="let file of ticket.attachments">
+            <img *ngIf="isImage(file.filename) && preview(file.file_id) as src" [src]="src" class="media-img" [alt]="file.filename || 'Image'" (click)="viewFile(file.file_id, file.filename)" />
+            <div class="file-fallback" *ngIf="!isImage(file.filename) || !preview(file.file_id)">
+              <mat-icon>attach_file</mat-icon>
+              <span>{{ file.filename || 'File' }}</span>
+            </div>
+            <div class="attachment-actions">
+              <button type="button" *ngIf="isImage(file.filename)" title="Open image" (click)="viewFile(file.file_id, file.filename)"><mat-icon>open_in_full</mat-icon></button>
+              <button type="button" title="Download" (click)="download(file.file_id, file.filename)"><mat-icon>download</mat-icon></button>
+            </div>
+          </div>
         </div>
 
         <label class="section-title" for="ticket-status">Status</label>
@@ -8587,8 +8610,17 @@ class TicketChatComponent {
           <span [class.done]="item.done">{{ item.title }}</span>
         </label>
         <div class="composer-row">
-          <input class="grow" [(ngModel)]="subtaskTitle" placeholder="Add a subtask" [disabled]="busy" />
-          <button type="button" class="text-btn" (click)="addSubtask()" [disabled]="busy || !subtaskTitle.trim()">Add</button>
+          <textarea
+            class="message-textarea"
+            [(ngModel)]="subtaskTitle"
+            rows="1"
+            placeholder="Add a subtask"
+            [disabled]="busy"
+            (input)="growComposer($event)"
+          ></textarea>
+          <button type="button" class="send-btn" (click)="addSubtask()" [disabled]="busy || !subtaskTitle.trim()" title="Add subtask">
+            <mat-icon>send</mat-icon>
+          </button>
         </div>
 
         <div class="section-title">People</div>
@@ -8614,29 +8646,42 @@ class TicketChatComponent {
         </div>
 
         <div class="section-title">Conversation</div>
-        <p class="empty" *ngIf="!ticket.service_comments?.length">No comments yet.</p>
-        <div class="comment" *ngFor="let msg of ticket.service_comments">
-          <div class="comment-top">
-            <span>{{ msg.user }}</span>
-            <span>{{ msg.timestamp | date:'short' }}</span>
-          </div>
-          <p *ngIf="msg.message">{{ msg.message }}</p>
-          <div class="file-row" *ngFor="let file of msg.attachments">
-            <img
-              *ngIf="isImage(file.filename) && preview(file.file_id) as src"
-              [src]="src"
-              class="comment-image"
-              [alt]="file.filename || 'Image'"
-              (click)="viewFile(file.file_id, file.filename)"
-            />
-            <mat-icon *ngIf="!isImage(file.filename)">attach_file</mat-icon>
-            <span class="file-name">{{ file.filename || 'File' }}</span>
-            <button type="button" class="icon-btn" *ngIf="isImage(file.filename)" title="View" (click)="viewFile(file.file_id, file.filename)">
-              <mat-icon>visibility</mat-icon>
-            </button>
-            <button type="button" class="icon-btn" title="Download" (click)="download(file.file_id, file.filename)">
-              <mat-icon>download</mat-icon>
-            </button>
+        <p class="empty" *ngIf="!ticket.service_comments?.length">No messages yet.</p>
+        <div
+          class="message-bubble-row"
+          *ngFor="let msg of ticket.service_comments"
+          [class.own]="isOwn(msg.user)"
+          [class.other]="!isOwn(msg.user)"
+        >
+          <div class="sender-name" *ngIf="!isOwn(msg.user)" [style.color]="bubbleColor(msg.user)">{{ msg.user }}</div>
+          <div
+            class="message-bubble"
+            [class.own-bubble]="isOwn(msg.user)"
+            [style.background]="isOwn(msg.user) ? null : bubbleColor(msg.user)"
+          >
+            <p *ngIf="msg.message">{{ msg.message }}</p>
+            <div class="media-wrapper" *ngFor="let file of msg.attachments">
+              <img
+                *ngIf="isImage(file.filename) && preview(file.file_id) as src"
+                [src]="src"
+                class="media-img"
+                [alt]="file.filename || 'Image'"
+                (click)="viewFile(file.file_id, file.filename)"
+              />
+              <div class="file-fallback" *ngIf="!isImage(file.filename) || !preview(file.file_id)">
+                <mat-icon>attach_file</mat-icon>
+                <span>{{ file.filename || 'File' }}</span>
+              </div>
+              <div class="attachment-actions">
+                <button type="button" *ngIf="isImage(file.filename)" title="Open image" (click)="viewFile(file.file_id, file.filename)">
+                  <mat-icon>open_in_full</mat-icon>
+                </button>
+                <button type="button" title="Download" (click)="download(file.file_id, file.filename)">
+                  <mat-icon>download</mat-icon>
+                </button>
+              </div>
+            </div>
+            <span class="msg-time">{{ msg.timestamp | date:'shortTime' }}</span>
           </div>
         </div>
       </div>
@@ -8645,31 +8690,12 @@ class TicketChatComponent {
         <div class="empty">{{ error || (loading ? 'Loading ticket...' : 'Ticket not available.') }}</div>
       </ng-template>
 
-      <div class="composer" *ngIf="ticket">
-        <div class="pending" *ngIf="commentFiles.length">
-          <span *ngFor="let file of commentFiles; let i = index">
-            {{ file.name }}
-            <button type="button" (click)="commentFiles.splice(i, 1)">×</button>
-          </span>
-        </div>
-        <div class="input-shell">
-          <button type="button" class="icon-btn" (click)="commentFileInput.click()" [disabled]="busy" title="Attach files">
-            <mat-icon>attach_file</mat-icon>
-          </button>
-          <input #commentFileInput type="file" multiple hidden (change)="onCommentFiles($event)" />
-          <textarea
-            [(ngModel)]="draft"
-            rows="1"
-            placeholder="Message everyone on this ticket..."
-            [disabled]="busy"
-            (input)="growComposer($event)"
-          ></textarea>
-          <button type="button" class="send-btn" (click)="send()" [disabled]="busy || (!draft.trim() && !commentFiles.length)" title="Send">
-            <mat-icon>send</mat-icon>
-          </button>
-        </div>
-        <p class="error" *ngIf="error && ticket">{{ error }}</p>
-      </div>
+      <app-message-input
+        *ngIf="ticket"
+        (messageSent)="onText($event)"
+        (messageWithFiles)="onFiles($event)"
+      ></app-message-input>
+      <p class="error" *ngIf="error && ticket">{{ error }}</p>
       <div class="viewer" *ngIf="viewerUrl" (click)="viewerUrl = ''">
         <img [src]="viewerUrl" [alt]="viewerName" (click)="$event.stopPropagation()" />
         <div class="viewer-actions" (click)="$event.stopPropagation()">
@@ -8678,11 +8704,11 @@ class TicketChatComponent {
         </div>
       </div>
     </div>
-  `, isInline: true, styles: [":host{display:block;height:100%}.ticket-chat{display:flex;flex-direction:column;height:100%;background:#041322;color:#f8fafc}.ticket-header,.composer-row,.comment-top,.section-title,.file-row{display:flex;align-items:center;gap:8px}.ticket-header{padding:8px 8px 0}.ticket-heading{display:flex;flex-direction:column;min-width:0}.ticket-ref{font-weight:700}.ticket-status,.ticket-meta,.empty,.comment-top span:last-child{color:#fff9;font-size:12px}.ticket-body{flex:1;overflow:auto;padding:12px 16px 20px;display:flex;flex-direction:column;gap:10px;min-width:0}.ticket-comments,.comment p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:13px;max-width:100%}.section-title{justify-content:space-between;margin-top:8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}.text-btn,.file-row,.icon-btn,.send-btn,.pending button{border:0;background:transparent;color:#7dd3fc;cursor:pointer}.file-row{color:#e2e8f0;padding:6px 0;min-width:0;flex-wrap:wrap}.file-name{flex:1;min-width:0;overflow-wrap:anywhere}.comment{padding:10px 12px;border-radius:12px;background:#ffffff0f;max-width:100%;min-width:0;box-sizing:border-box}.comment-image{display:block;width:100%;max-height:180px;margin-top:8px;border-radius:8px;cursor:pointer;object-fit:contain;background:#00000040}.composer{border-top:1px solid rgba(255,255,255,.12);padding:10px 12px 14px}select,.grow,.people-search input,.composer-row input{width:100%;max-width:100%;box-sizing:border-box;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:#0d2540;color:#fff;padding:8px 10px}select option{color:#fff;background:#0d2540}.hint{font-size:12px;color:#fcd34d;margin:0}.row-actions,.subtask,.person{display:flex;gap:8px;align-items:center}.person{justify-content:space-between;padding:4px 0}.role{font-size:11px;color:#ffffff8c}.subtask .done{text-decoration:line-through;opacity:.7}.people-search,.contact-hit{display:flex;flex-direction:column;gap:4px}.contact-hit{text-align:left;border:0;background:#ffffff0f;color:#fff;border-radius:8px;padding:8px 10px;cursor:pointer}.input-shell{display:flex;align-items:flex-end;gap:4px;width:100%;box-sizing:border-box;background:#ffffff1a;border-radius:24px;padding:4px 4px 4px 8px}.input-shell textarea{flex:1;min-width:0;width:100%;max-height:140px;resize:none;overflow-x:hidden;overflow-y:auto;border:0;background:transparent;color:#fff;padding:8px 4px;font:inherit;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}.send-btn,.icon-btn{flex:0 0 auto;width:36px;height:36px;border:0;background:transparent;color:#ffffffd9;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}.send-btn mat-icon,.icon-btn mat-icon{font-size:20px;width:20px;height:20px}.pending{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;font-size:12px}.pending span{background:#ffffff14;border-radius:999px;padding:3px 8px;max-width:100%;overflow-wrap:anywhere}.error{color:#fca5a5;font-size:12px;margin:8px 0 0}.empty{padding:4px 0}.viewer{position:absolute;inset:0;background:#000000d1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;z-index:5}.viewer img{max-width:92%;max-height:75%;object-fit:contain}.viewer-actions{display:flex;gap:8px}:host{position:relative}\n"], dependencies: [{ kind: "ngmodule", type: CommonModule }, { kind: "directive", type: i3.NgForOf, selector: "[ngFor][ngForOf]", inputs: ["ngForOf", "ngForTrackBy", "ngForTemplate"] }, { kind: "directive", type: i3.NgIf, selector: "[ngIf]", inputs: ["ngIf", "ngIfThen", "ngIfElse"] }, { kind: "pipe", type: i3.DatePipe, name: "date" }, { kind: "ngmodule", type: FormsModule }, { kind: "directive", type: i4.NgSelectOption, selector: "option", inputs: ["ngValue", "value"] }, { kind: "directive", type: i4.ɵNgSelectMultipleOption, selector: "option", inputs: ["ngValue", "value"] }, { kind: "directive", type: i4.DefaultValueAccessor, selector: "input:not([type=checkbox])[formControlName],textarea[formControlName],input:not([type=checkbox])[formControl],textarea[formControl],input:not([type=checkbox])[ngModel],textarea[ngModel],[ngDefaultControl]" }, { kind: "directive", type: i4.SelectControlValueAccessor, selector: "select:not([multiple])[formControlName],select:not([multiple])[formControl],select:not([multiple])[ngModel]", inputs: ["compareWith"] }, { kind: "directive", type: i4.NgControlStatus, selector: "[formControlName],[ngModel],[formControl]" }, { kind: "directive", type: i4.NgModel, selector: "[ngModel]:not([formControlName]):not([formControl])", inputs: ["name", "disabled", "ngModel", "ngModelOptions"], outputs: ["ngModelChange"], exportAs: ["ngModel"] }, { kind: "ngmodule", type: MatIconModule }, { kind: "component", type: i5.MatIcon, selector: "mat-icon", inputs: ["color", "inline", "svgIcon", "fontSet", "fontIcon"], exportAs: ["matIcon"] }, { kind: "ngmodule", type: MatButtonModule }, { kind: "component", type: i6.MatIconButton, selector: "button[mat-icon-button]", exportAs: ["matButton"] }] });
+  `, isInline: true, styles: [":host{display:block;height:100%}.ticket-chat{display:flex;flex-direction:column;height:100%;background:#041322;color:#f8fafc}.ticket-header,.composer-row,.comment-top,.section-title,.file-row{display:flex;align-items:center;gap:8px}.ticket-header{padding:8px 8px 0}.ticket-heading{display:flex;flex-direction:column;min-width:0}.ticket-ref{font-weight:700}.ticket-status,.ticket-meta,.empty,.comment-top span:last-child{color:#fff9;font-size:12px}.ticket-body{flex:1;overflow:auto;padding:12px 16px 20px;display:flex;flex-direction:column;gap:10px;min-width:0}.ticket-comments,.comment p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:13px;max-width:100%}.section-title{justify-content:space-between;margin-top:8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}.text-btn,.file-row,.icon-btn,.send-btn,.pending button{border:0;background:transparent;color:#7dd3fc;cursor:pointer}.attach-grid{display:flex;flex-wrap:wrap;gap:8px}.file-name{flex:1;min-width:0;overflow-wrap:anywhere}.message-bubble-row{display:flex;flex-direction:column;max-width:78%;min-width:0}.message-bubble-row.own{align-self:flex-end;align-items:flex-end}.message-bubble-row.other{align-self:flex-start;align-items:flex-start}.sender-name{font-size:11px;font-weight:700;margin:0 8px 2px}.message-bubble{max-width:100%;min-width:0;padding:8px 12px 6px;border-radius:14px;color:#f5f7ff;box-shadow:0 1px 4px #0006}.message-bubble.own-bubble{background:#0a3d62;border-bottom-right-radius:5px}.message-bubble-row.other .message-bubble{border-bottom-left-radius:5px}.message-bubble p,.file-fallback span{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}.msg-time{display:block;margin-top:4px;font-size:10px;color:#ffffff8c;text-align:right}.media-wrapper{position:relative;width:180px;max-width:100%;height:180px;margin-top:6px;border-radius:10px;overflow:hidden;background:#ffffff14}.media-img{width:100%;height:100%;object-fit:cover;cursor:zoom-in;display:block}.file-fallback{display:flex;align-items:center;gap:6px;height:100%;padding:8px;box-sizing:border-box}.attachment-actions{position:absolute;top:6px;right:6px;display:flex;gap:4px}.attachment-actions button{width:28px;height:28px;border:0;border-radius:8px;background:#0000008c;color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}.attachment-actions mat-icon{font-size:16px;width:16px;height:16px}.composer-row{display:flex;align-items:flex-end;gap:4px;background:#ffffff1a;border-radius:24px;padding:4px 4px 4px 12px}.message-textarea{flex:1;min-width:0;width:100%;max-height:140px;resize:none;overflow-x:hidden;border:0;outline:none;background:transparent;color:#fff;font:inherit;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;padding:8px 0}.composer{border-top:1px solid rgba(255,255,255,.12);padding:10px 12px 14px}select,.grow,.people-search input,.composer-row input{width:100%;max-width:100%;box-sizing:border-box;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:#0d2540;color:#fff;padding:8px 10px}select option{color:#fff;background:#0d2540}.hint{font-size:12px;color:#fcd34d;margin:0}.row-actions,.subtask,.person{display:flex;gap:8px;align-items:center}.person{justify-content:space-between;padding:4px 0}.role{font-size:11px;color:#ffffff8c}.subtask .done{text-decoration:line-through;opacity:.7}.people-search,.contact-hit{display:flex;flex-direction:column;gap:4px}.contact-hit{text-align:left;border:0;background:#ffffff0f;color:#fff;border-radius:8px;padding:8px 10px;cursor:pointer}.input-shell{display:flex;align-items:flex-end;gap:4px;width:100%;box-sizing:border-box;background:#ffffff1a;border-radius:24px;padding:4px 4px 4px 8px}.input-shell textarea{flex:1;min-width:0;width:100%;max-height:140px;resize:none;overflow-x:hidden;overflow-y:auto;border:0;background:transparent;color:#fff;padding:8px 4px;font:inherit;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}.send-btn,.icon-btn{flex:0 0 auto;width:36px;height:36px;border:0;background:transparent;color:#ffffffd9;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}.send-btn mat-icon,.icon-btn mat-icon{font-size:20px;width:20px;height:20px}.pending{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;font-size:12px}.pending span{background:#ffffff14;border-radius:999px;padding:3px 8px;max-width:100%;overflow-wrap:anywhere}.error{color:#fca5a5;font-size:12px;margin:8px 0 0}.empty{padding:4px 0}.viewer{position:absolute;inset:0;background:#000000d1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;z-index:5}.viewer img{max-width:92%;max-height:75%;object-fit:contain}.viewer-actions{display:flex;gap:8px}:host{position:relative}\n"], dependencies: [{ kind: "ngmodule", type: CommonModule }, { kind: "directive", type: i3.NgForOf, selector: "[ngFor][ngForOf]", inputs: ["ngForOf", "ngForTrackBy", "ngForTemplate"] }, { kind: "directive", type: i3.NgIf, selector: "[ngIf]", inputs: ["ngIf", "ngIfThen", "ngIfElse"] }, { kind: "pipe", type: i3.DatePipe, name: "date" }, { kind: "ngmodule", type: FormsModule }, { kind: "directive", type: i4.NgSelectOption, selector: "option", inputs: ["ngValue", "value"] }, { kind: "directive", type: i4.ɵNgSelectMultipleOption, selector: "option", inputs: ["ngValue", "value"] }, { kind: "directive", type: i4.DefaultValueAccessor, selector: "input:not([type=checkbox])[formControlName],textarea[formControlName],input:not([type=checkbox])[formControl],textarea[formControl],input:not([type=checkbox])[ngModel],textarea[ngModel],[ngDefaultControl]" }, { kind: "directive", type: i4.SelectControlValueAccessor, selector: "select:not([multiple])[formControlName],select:not([multiple])[formControl],select:not([multiple])[ngModel]", inputs: ["compareWith"] }, { kind: "directive", type: i4.NgControlStatus, selector: "[formControlName],[ngModel],[formControl]" }, { kind: "directive", type: i4.NgModel, selector: "[ngModel]:not([formControlName]):not([formControl])", inputs: ["name", "disabled", "ngModel", "ngModelOptions"], outputs: ["ngModelChange"], exportAs: ["ngModel"] }, { kind: "ngmodule", type: MatIconModule }, { kind: "component", type: i5.MatIcon, selector: "mat-icon", inputs: ["color", "inline", "svgIcon", "fontSet", "fontIcon"], exportAs: ["matIcon"] }, { kind: "ngmodule", type: MatButtonModule }, { kind: "component", type: i6.MatIconButton, selector: "button[mat-icon-button]", exportAs: ["matButton"] }, { kind: "component", type: MessageInputComponent, selector: "app-message-input", inputs: ["conversationId", "replyTo", "enableMentions", "mentionOptions"], outputs: ["messageSent", "messageWithFiles", "replyCancelled"] }] });
 }
 i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketChatComponent, decorators: [{
             type: Component,
-            args: [{ selector: 'app-ticket-chat', standalone: true, imports: [CommonModule, FormsModule, MatIconModule, MatButtonModule], template: `
+            args: [{ selector: 'app-ticket-chat', standalone: true, imports: [CommonModule, FormsModule, MatIconModule, MatButtonModule, MessageInputComponent], template: `
     <div class="ticket-chat">
       <div class="ticket-header">
         <button mat-icon-button type="button" (click)="back()" title="Back">
@@ -8707,15 +8733,18 @@ i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImpo
           <input #ticketFileInput type="file" multiple hidden (change)="onTicketFiles($event)" />
         </div>
         <p class="empty" *ngIf="!ticket.attachments?.length">No files on this ticket yet.</p>
-        <div class="file-row" *ngFor="let file of ticket.attachments">
-          <mat-icon>attach_file</mat-icon>
-          <span class="file-name">{{ file.filename || 'File' }}</span>
-          <button type="button" class="icon-btn" *ngIf="isImage(file.filename)" title="View" (click)="viewFile(file.file_id, file.filename)">
-            <mat-icon>visibility</mat-icon>
-          </button>
-          <button type="button" class="icon-btn" title="Download" (click)="download(file.file_id, file.filename)">
-            <mat-icon>download</mat-icon>
-          </button>
+        <div class="attach-grid" *ngIf="ticket.attachments?.length">
+          <div class="media-wrapper" *ngFor="let file of ticket.attachments">
+            <img *ngIf="isImage(file.filename) && preview(file.file_id) as src" [src]="src" class="media-img" [alt]="file.filename || 'Image'" (click)="viewFile(file.file_id, file.filename)" />
+            <div class="file-fallback" *ngIf="!isImage(file.filename) || !preview(file.file_id)">
+              <mat-icon>attach_file</mat-icon>
+              <span>{{ file.filename || 'File' }}</span>
+            </div>
+            <div class="attachment-actions">
+              <button type="button" *ngIf="isImage(file.filename)" title="Open image" (click)="viewFile(file.file_id, file.filename)"><mat-icon>open_in_full</mat-icon></button>
+              <button type="button" title="Download" (click)="download(file.file_id, file.filename)"><mat-icon>download</mat-icon></button>
+            </div>
+          </div>
         </div>
 
         <label class="section-title" for="ticket-status">Status</label>
@@ -8736,8 +8765,17 @@ i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImpo
           <span [class.done]="item.done">{{ item.title }}</span>
         </label>
         <div class="composer-row">
-          <input class="grow" [(ngModel)]="subtaskTitle" placeholder="Add a subtask" [disabled]="busy" />
-          <button type="button" class="text-btn" (click)="addSubtask()" [disabled]="busy || !subtaskTitle.trim()">Add</button>
+          <textarea
+            class="message-textarea"
+            [(ngModel)]="subtaskTitle"
+            rows="1"
+            placeholder="Add a subtask"
+            [disabled]="busy"
+            (input)="growComposer($event)"
+          ></textarea>
+          <button type="button" class="send-btn" (click)="addSubtask()" [disabled]="busy || !subtaskTitle.trim()" title="Add subtask">
+            <mat-icon>send</mat-icon>
+          </button>
         </div>
 
         <div class="section-title">People</div>
@@ -8763,29 +8801,42 @@ i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImpo
         </div>
 
         <div class="section-title">Conversation</div>
-        <p class="empty" *ngIf="!ticket.service_comments?.length">No comments yet.</p>
-        <div class="comment" *ngFor="let msg of ticket.service_comments">
-          <div class="comment-top">
-            <span>{{ msg.user }}</span>
-            <span>{{ msg.timestamp | date:'short' }}</span>
-          </div>
-          <p *ngIf="msg.message">{{ msg.message }}</p>
-          <div class="file-row" *ngFor="let file of msg.attachments">
-            <img
-              *ngIf="isImage(file.filename) && preview(file.file_id) as src"
-              [src]="src"
-              class="comment-image"
-              [alt]="file.filename || 'Image'"
-              (click)="viewFile(file.file_id, file.filename)"
-            />
-            <mat-icon *ngIf="!isImage(file.filename)">attach_file</mat-icon>
-            <span class="file-name">{{ file.filename || 'File' }}</span>
-            <button type="button" class="icon-btn" *ngIf="isImage(file.filename)" title="View" (click)="viewFile(file.file_id, file.filename)">
-              <mat-icon>visibility</mat-icon>
-            </button>
-            <button type="button" class="icon-btn" title="Download" (click)="download(file.file_id, file.filename)">
-              <mat-icon>download</mat-icon>
-            </button>
+        <p class="empty" *ngIf="!ticket.service_comments?.length">No messages yet.</p>
+        <div
+          class="message-bubble-row"
+          *ngFor="let msg of ticket.service_comments"
+          [class.own]="isOwn(msg.user)"
+          [class.other]="!isOwn(msg.user)"
+        >
+          <div class="sender-name" *ngIf="!isOwn(msg.user)" [style.color]="bubbleColor(msg.user)">{{ msg.user }}</div>
+          <div
+            class="message-bubble"
+            [class.own-bubble]="isOwn(msg.user)"
+            [style.background]="isOwn(msg.user) ? null : bubbleColor(msg.user)"
+          >
+            <p *ngIf="msg.message">{{ msg.message }}</p>
+            <div class="media-wrapper" *ngFor="let file of msg.attachments">
+              <img
+                *ngIf="isImage(file.filename) && preview(file.file_id) as src"
+                [src]="src"
+                class="media-img"
+                [alt]="file.filename || 'Image'"
+                (click)="viewFile(file.file_id, file.filename)"
+              />
+              <div class="file-fallback" *ngIf="!isImage(file.filename) || !preview(file.file_id)">
+                <mat-icon>attach_file</mat-icon>
+                <span>{{ file.filename || 'File' }}</span>
+              </div>
+              <div class="attachment-actions">
+                <button type="button" *ngIf="isImage(file.filename)" title="Open image" (click)="viewFile(file.file_id, file.filename)">
+                  <mat-icon>open_in_full</mat-icon>
+                </button>
+                <button type="button" title="Download" (click)="download(file.file_id, file.filename)">
+                  <mat-icon>download</mat-icon>
+                </button>
+              </div>
+            </div>
+            <span class="msg-time">{{ msg.timestamp | date:'shortTime' }}</span>
           </div>
         </div>
       </div>
@@ -8794,31 +8845,12 @@ i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImpo
         <div class="empty">{{ error || (loading ? 'Loading ticket...' : 'Ticket not available.') }}</div>
       </ng-template>
 
-      <div class="composer" *ngIf="ticket">
-        <div class="pending" *ngIf="commentFiles.length">
-          <span *ngFor="let file of commentFiles; let i = index">
-            {{ file.name }}
-            <button type="button" (click)="commentFiles.splice(i, 1)">×</button>
-          </span>
-        </div>
-        <div class="input-shell">
-          <button type="button" class="icon-btn" (click)="commentFileInput.click()" [disabled]="busy" title="Attach files">
-            <mat-icon>attach_file</mat-icon>
-          </button>
-          <input #commentFileInput type="file" multiple hidden (change)="onCommentFiles($event)" />
-          <textarea
-            [(ngModel)]="draft"
-            rows="1"
-            placeholder="Message everyone on this ticket..."
-            [disabled]="busy"
-            (input)="growComposer($event)"
-          ></textarea>
-          <button type="button" class="send-btn" (click)="send()" [disabled]="busy || (!draft.trim() && !commentFiles.length)" title="Send">
-            <mat-icon>send</mat-icon>
-          </button>
-        </div>
-        <p class="error" *ngIf="error && ticket">{{ error }}</p>
-      </div>
+      <app-message-input
+        *ngIf="ticket"
+        (messageSent)="onText($event)"
+        (messageWithFiles)="onFiles($event)"
+      ></app-message-input>
+      <p class="error" *ngIf="error && ticket">{{ error }}</p>
       <div class="viewer" *ngIf="viewerUrl" (click)="viewerUrl = ''">
         <img [src]="viewerUrl" [alt]="viewerName" (click)="$event.stopPropagation()" />
         <div class="viewer-actions" (click)="$event.stopPropagation()">
@@ -8827,8 +8859,10 @@ i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImpo
         </div>
       </div>
     </div>
-  `, styles: [":host{display:block;height:100%}.ticket-chat{display:flex;flex-direction:column;height:100%;background:#041322;color:#f8fafc}.ticket-header,.composer-row,.comment-top,.section-title,.file-row{display:flex;align-items:center;gap:8px}.ticket-header{padding:8px 8px 0}.ticket-heading{display:flex;flex-direction:column;min-width:0}.ticket-ref{font-weight:700}.ticket-status,.ticket-meta,.empty,.comment-top span:last-child{color:#fff9;font-size:12px}.ticket-body{flex:1;overflow:auto;padding:12px 16px 20px;display:flex;flex-direction:column;gap:10px;min-width:0}.ticket-comments,.comment p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:13px;max-width:100%}.section-title{justify-content:space-between;margin-top:8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}.text-btn,.file-row,.icon-btn,.send-btn,.pending button{border:0;background:transparent;color:#7dd3fc;cursor:pointer}.file-row{color:#e2e8f0;padding:6px 0;min-width:0;flex-wrap:wrap}.file-name{flex:1;min-width:0;overflow-wrap:anywhere}.comment{padding:10px 12px;border-radius:12px;background:#ffffff0f;max-width:100%;min-width:0;box-sizing:border-box}.comment-image{display:block;width:100%;max-height:180px;margin-top:8px;border-radius:8px;cursor:pointer;object-fit:contain;background:#00000040}.composer{border-top:1px solid rgba(255,255,255,.12);padding:10px 12px 14px}select,.grow,.people-search input,.composer-row input{width:100%;max-width:100%;box-sizing:border-box;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:#0d2540;color:#fff;padding:8px 10px}select option{color:#fff;background:#0d2540}.hint{font-size:12px;color:#fcd34d;margin:0}.row-actions,.subtask,.person{display:flex;gap:8px;align-items:center}.person{justify-content:space-between;padding:4px 0}.role{font-size:11px;color:#ffffff8c}.subtask .done{text-decoration:line-through;opacity:.7}.people-search,.contact-hit{display:flex;flex-direction:column;gap:4px}.contact-hit{text-align:left;border:0;background:#ffffff0f;color:#fff;border-radius:8px;padding:8px 10px;cursor:pointer}.input-shell{display:flex;align-items:flex-end;gap:4px;width:100%;box-sizing:border-box;background:#ffffff1a;border-radius:24px;padding:4px 4px 4px 8px}.input-shell textarea{flex:1;min-width:0;width:100%;max-height:140px;resize:none;overflow-x:hidden;overflow-y:auto;border:0;background:transparent;color:#fff;padding:8px 4px;font:inherit;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}.send-btn,.icon-btn{flex:0 0 auto;width:36px;height:36px;border:0;background:transparent;color:#ffffffd9;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}.send-btn mat-icon,.icon-btn mat-icon{font-size:20px;width:20px;height:20px}.pending{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;font-size:12px}.pending span{background:#ffffff14;border-radius:999px;padding:3px 8px;max-width:100%;overflow-wrap:anywhere}.error{color:#fca5a5;font-size:12px;margin:8px 0 0}.empty{padding:4px 0}.viewer{position:absolute;inset:0;background:#000000d1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;z-index:5}.viewer img{max-width:92%;max-height:75%;object-fit:contain}.viewer-actions{display:flex;gap:8px}:host{position:relative}\n"] }]
-        }], ctorParameters: () => [{ type: MessagingStoreService }, { type: TicketLinkService }] });
+  `, styles: [":host{display:block;height:100%}.ticket-chat{display:flex;flex-direction:column;height:100%;background:#041322;color:#f8fafc}.ticket-header,.composer-row,.comment-top,.section-title,.file-row{display:flex;align-items:center;gap:8px}.ticket-header{padding:8px 8px 0}.ticket-heading{display:flex;flex-direction:column;min-width:0}.ticket-ref{font-weight:700}.ticket-status,.ticket-meta,.empty,.comment-top span:last-child{color:#fff9;font-size:12px}.ticket-body{flex:1;overflow:auto;padding:12px 16px 20px;display:flex;flex-direction:column;gap:10px;min-width:0}.ticket-comments,.comment p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:13px;max-width:100%}.section-title{justify-content:space-between;margin-top:8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}.text-btn,.file-row,.icon-btn,.send-btn,.pending button{border:0;background:transparent;color:#7dd3fc;cursor:pointer}.attach-grid{display:flex;flex-wrap:wrap;gap:8px}.file-name{flex:1;min-width:0;overflow-wrap:anywhere}.message-bubble-row{display:flex;flex-direction:column;max-width:78%;min-width:0}.message-bubble-row.own{align-self:flex-end;align-items:flex-end}.message-bubble-row.other{align-self:flex-start;align-items:flex-start}.sender-name{font-size:11px;font-weight:700;margin:0 8px 2px}.message-bubble{max-width:100%;min-width:0;padding:8px 12px 6px;border-radius:14px;color:#f5f7ff;box-shadow:0 1px 4px #0006}.message-bubble.own-bubble{background:#0a3d62;border-bottom-right-radius:5px}.message-bubble-row.other .message-bubble{border-bottom-left-radius:5px}.message-bubble p,.file-fallback span{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}.msg-time{display:block;margin-top:4px;font-size:10px;color:#ffffff8c;text-align:right}.media-wrapper{position:relative;width:180px;max-width:100%;height:180px;margin-top:6px;border-radius:10px;overflow:hidden;background:#ffffff14}.media-img{width:100%;height:100%;object-fit:cover;cursor:zoom-in;display:block}.file-fallback{display:flex;align-items:center;gap:6px;height:100%;padding:8px;box-sizing:border-box}.attachment-actions{position:absolute;top:6px;right:6px;display:flex;gap:4px}.attachment-actions button{width:28px;height:28px;border:0;border-radius:8px;background:#0000008c;color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}.attachment-actions mat-icon{font-size:16px;width:16px;height:16px}.composer-row{display:flex;align-items:flex-end;gap:4px;background:#ffffff1a;border-radius:24px;padding:4px 4px 4px 12px}.message-textarea{flex:1;min-width:0;width:100%;max-height:140px;resize:none;overflow-x:hidden;border:0;outline:none;background:transparent;color:#fff;font:inherit;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;padding:8px 0}.composer{border-top:1px solid rgba(255,255,255,.12);padding:10px 12px 14px}select,.grow,.people-search input,.composer-row input{width:100%;max-width:100%;box-sizing:border-box;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:#0d2540;color:#fff;padding:8px 10px}select option{color:#fff;background:#0d2540}.hint{font-size:12px;color:#fcd34d;margin:0}.row-actions,.subtask,.person{display:flex;gap:8px;align-items:center}.person{justify-content:space-between;padding:4px 0}.role{font-size:11px;color:#ffffff8c}.subtask .done{text-decoration:line-through;opacity:.7}.people-search,.contact-hit{display:flex;flex-direction:column;gap:4px}.contact-hit{text-align:left;border:0;background:#ffffff0f;color:#fff;border-radius:8px;padding:8px 10px;cursor:pointer}.input-shell{display:flex;align-items:flex-end;gap:4px;width:100%;box-sizing:border-box;background:#ffffff1a;border-radius:24px;padding:4px 4px 4px 8px}.input-shell textarea{flex:1;min-width:0;width:100%;max-height:140px;resize:none;overflow-x:hidden;overflow-y:auto;border:0;background:transparent;color:#fff;padding:8px 4px;font:inherit;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}.send-btn,.icon-btn{flex:0 0 auto;width:36px;height:36px;border:0;background:transparent;color:#ffffffd9;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}.send-btn mat-icon,.icon-btn mat-icon{font-size:20px;width:20px;height:20px}.pending{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;font-size:12px}.pending span{background:#ffffff14;border-radius:999px;padding:3px 8px;max-width:100%;overflow-wrap:anywhere}.error{color:#fca5a5;font-size:12px;margin:8px 0 0}.empty{padding:4px 0}.viewer{position:absolute;inset:0;background:#000000d1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;z-index:5}.viewer img{max-width:92%;max-height:75%;object-fit:contain}.viewer-actions{display:flex;gap:8px}:host{position:relative}\n"] }]
+        }], ctorParameters: () => [{ type: MessagingStoreService }, { type: TicketLinkService }], propDecorators: { lightboxOpen: [{
+                type: Output
+            }] } });
 
 class ChatPanelComponent {
     store;
@@ -9220,7 +9254,7 @@ class ChatPanelComponent {
         ></app-chat-thread>
         <app-new-conversation *ngIf="activeView === 'new-conversation'"></app-new-conversation>
         <app-group-manager *ngIf="activeView === 'group-manager'"></app-group-manager>
-        <app-ticket-chat *ngIf="activeView === 'ticket'"></app-ticket-chat>
+        <app-ticket-chat *ngIf="activeView === 'ticket'" (lightboxOpen)="openLightbox($event)"></app-ticket-chat>
       </div>
 
       <div *ngIf="toast" class="messaging-toast" [class.success]="toast.type === 'success'" [class.error]="toast.type === 'error'">
@@ -9266,7 +9300,7 @@ class ChatPanelComponent {
       </ng-container>
       <div *ngIf="lightboxDetached" class="lb-resize-corner" (mousedown)="onLbResizeStart($event)"></div>
     </div>
-  `, isInline: true, styles: [".sidebar{position:fixed;top:0;bottom:0;width:400px;background:#041322;z-index:9999;display:flex;flex-direction:column;box-shadow:0 0 40px #0009;transition:transform .3s cubic-bezier(.4,0,.2,1);container-type:inline-size}.sidebar.side-right{right:0;transform:translate(100%)}.sidebar.side-left{left:0;transform:translate(-100%)}.sidebar.open.side-right,.sidebar.open.side-left{transform:translate(0)}.resize-handle{position:absolute;top:0;bottom:0;width:5px;cursor:ew-resize;z-index:1;transition:background .15s}.resize-handle:hover,.resize-handle:active{background:#ffffff26}.resize-handle.handle-left{left:0}.resize-handle.handle-right{right:0}.sidebar-header{display:flex;align-items:center;justify-content:space-between;padding:8px 10px 8px 14px;border-bottom:1px solid rgba(255,255,255,.15);flex-shrink:0;position:relative;z-index:2;min-height:48px}.header-left{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto}.header-title{font-size:clamp(11px,5cqw,16px);font-weight:700;color:#fff;letter-spacing:.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.header-actions{display:flex;align-items:center;gap:0;flex-shrink:0}.btn-spacer{width:12px}.hdr-btn{width:32px;height:32px;min-width:32px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:6px!important;transition:background .15s,box-shadow .15s;--mdc-icon-button-state-layer-size: 32px}.hdr-btn .mat-mdc-button-touch-target{width:32px;height:32px}.hdr-btn:hover{background:#ffffff26!important;box-shadow:0 2px 8px #0003}.hdr-btn mat-icon{font-size:20px;color:#ffffffd9}@container (max-width: 330px){.sidebar-header{padding:8px 6px 8px 10px}.header-title{display:none}.header-left{flex:0 0 auto;gap:0}.btn-spacer{width:4px}.hdr-btn{width:28px;height:28px;min-width:28px;--mdc-icon-button-state-layer-size: 28px}.hdr-btn mat-icon{font-size:18px}}.sidebar-content{flex:1;overflow:hidden}.messaging-toast{position:absolute;left:16px;right:16px;bottom:16px;z-index:5;display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;background:#192a3ff5;border:1px solid rgba(255,255,255,.14);box-shadow:0 10px 26px #00000059;color:#fff;font-size:13px;pointer-events:none}.messaging-toast.success{background:#14532df5;border-color:#22c55e66}.messaging-toast.error{background:#7f1d1df5;border-color:#f8717173}.messaging-toast mat-icon{font-size:18px;width:18px;height:18px}.status-dot{width:8px;height:8px;border-radius:50%;background:#fff6;flex-shrink:0}.status-dot.connected{background:#22c55e;box-shadow:0 0 0 3px #22c55e2e}.status-dot.connecting{background:#f59e0b;animation:blink 1s infinite}.status-dot.disconnected{background:#ef4444;box-shadow:0 0 0 3px #ef444424}@keyframes blink{50%{opacity:.3}}.sidebar.floating{position:fixed!important;right:unset!important;left:80px;top:80px;transform:none!important;border-radius:12px;overflow:hidden;resize:none;min-width:280px;min-height:320px}.sidebar.floating:not(.open){display:none}.drag-handle{cursor:grab;-webkit-user-select:none;user-select:none}.drag-handle:active{cursor:grabbing}.float-resize-corner{position:absolute;bottom:0;right:0;width:16px;height:16px;cursor:se-resize;background:linear-gradient(135deg,transparent 50%,rgba(255,255,255,.25) 50%);border-bottom-right-radius:12px}@media (max-width: 480px){.sidebar{width:100%!important}.resize-handle{display:none}}.lb-overlay{position:fixed;inset:0;background:#000000e0;display:flex;align-items:center;justify-content:center;z-index:99999;cursor:pointer}.lb-overlay.lb-detached{inset:unset;background:#0c1f35;border:1px solid rgba(255,255,255,.18);border-radius:12px;box-shadow:0 12px 48px #000000b3;display:flex;flex-direction:column;overflow:hidden;cursor:default;min-width:240px;min-height:200px}.lb-drag-bar{display:flex;align-items:center;justify-content:space-between;padding:6px 8px 6px 12px;background:#041322;border-bottom:1px solid rgba(255,255,255,.12);cursor:grab;flex-shrink:0;-webkit-user-select:none;user-select:none}.lb-drag-bar:active{cursor:grabbing}.lb-drag-title{font-size:12px;color:#fff9;letter-spacing:.4px}.lb-drag-actions{display:flex;gap:2px}.lb-action-btn{background:transparent;border:none;border-radius:6px;width:28px;height:28px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#ffffffb3;transition:background .15s}.lb-action-btn:hover{background:#ffffff26}.lb-action-btn mat-icon{font-size:16px;width:16px;height:16px}.lb-img{max-width:92vw;max-height:92vh;border-radius:8px;box-shadow:0 8px 40px #0009;cursor:default}.lb-img.lb-img-detached{max-width:100%;max-height:100%;border-radius:0;box-shadow:none;object-fit:contain;flex:1}.lb-close{position:absolute;top:16px;right:16px;background:#ffffff26;border:none;border-radius:50%;width:36px;height:36px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#fff;transition:background .15s}.lb-close:hover{background:#ffffff4d}.lb-detach-btn{position:absolute;top:16px;right:60px;background:#ffffff26;border:none;border-radius:50%;width:36px;height:36px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#fff;transition:background .15s}.lb-detach-btn:hover{background:#ffffff4d}.lb-resize-corner{position:absolute;bottom:0;right:0;width:16px;height:16px;cursor:se-resize;background:linear-gradient(135deg,transparent 50%,rgba(255,255,255,.2) 50%);border-bottom-right-radius:12px}\n"], dependencies: [{ kind: "ngmodule", type: CommonModule }, { kind: "directive", type: i3.NgIf, selector: "[ngIf]", inputs: ["ngIf", "ngIfThen", "ngIfElse"] }, { kind: "ngmodule", type: FormsModule }, { kind: "ngmodule", type: MatIconModule }, { kind: "component", type: i5.MatIcon, selector: "mat-icon", inputs: ["color", "inline", "svgIcon", "fontSet", "fontIcon"], exportAs: ["matIcon"] }, { kind: "ngmodule", type: MatButtonModule }, { kind: "component", type: i6.MatIconButton, selector: "button[mat-icon-button]", exportAs: ["matButton"] }, { kind: "ngmodule", type: MatTooltipModule }, { kind: "directive", type: i8.MatTooltip, selector: "[matTooltip]", inputs: ["matTooltipPosition", "matTooltipPositionAtOrigin", "matTooltipDisabled", "matTooltipShowDelay", "matTooltipHideDelay", "matTooltipTouchGestures", "matTooltip", "matTooltipClass"], exportAs: ["matTooltip"] }, { kind: "component", type: InboxListComponent, selector: "app-inbox-list" }, { kind: "component", type: ChatThreadComponent, selector: "app-chat-thread", outputs: ["lightboxOpen"] }, { kind: "component", type: NewConversationComponent, selector: "app-new-conversation" }, { kind: "component", type: GroupManagerComponent, selector: "app-group-manager" }, { kind: "component", type: TicketChatComponent, selector: "app-ticket-chat" }] });
+  `, isInline: true, styles: [".sidebar{position:fixed;top:0;bottom:0;width:400px;background:#041322;z-index:9999;display:flex;flex-direction:column;box-shadow:0 0 40px #0009;transition:transform .3s cubic-bezier(.4,0,.2,1);container-type:inline-size}.sidebar.side-right{right:0;transform:translate(100%)}.sidebar.side-left{left:0;transform:translate(-100%)}.sidebar.open.side-right,.sidebar.open.side-left{transform:translate(0)}.resize-handle{position:absolute;top:0;bottom:0;width:5px;cursor:ew-resize;z-index:1;transition:background .15s}.resize-handle:hover,.resize-handle:active{background:#ffffff26}.resize-handle.handle-left{left:0}.resize-handle.handle-right{right:0}.sidebar-header{display:flex;align-items:center;justify-content:space-between;padding:8px 10px 8px 14px;border-bottom:1px solid rgba(255,255,255,.15);flex-shrink:0;position:relative;z-index:2;min-height:48px}.header-left{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto}.header-title{font-size:clamp(11px,5cqw,16px);font-weight:700;color:#fff;letter-spacing:.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.header-actions{display:flex;align-items:center;gap:0;flex-shrink:0}.btn-spacer{width:12px}.hdr-btn{width:32px;height:32px;min-width:32px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:6px!important;transition:background .15s,box-shadow .15s;--mdc-icon-button-state-layer-size: 32px}.hdr-btn .mat-mdc-button-touch-target{width:32px;height:32px}.hdr-btn:hover{background:#ffffff26!important;box-shadow:0 2px 8px #0003}.hdr-btn mat-icon{font-size:20px;color:#ffffffd9}@container (max-width: 330px){.sidebar-header{padding:8px 6px 8px 10px}.header-title{display:none}.header-left{flex:0 0 auto;gap:0}.btn-spacer{width:4px}.hdr-btn{width:28px;height:28px;min-width:28px;--mdc-icon-button-state-layer-size: 28px}.hdr-btn mat-icon{font-size:18px}}.sidebar-content{flex:1;overflow:hidden}.messaging-toast{position:absolute;left:16px;right:16px;bottom:16px;z-index:5;display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;background:#192a3ff5;border:1px solid rgba(255,255,255,.14);box-shadow:0 10px 26px #00000059;color:#fff;font-size:13px;pointer-events:none}.messaging-toast.success{background:#14532df5;border-color:#22c55e66}.messaging-toast.error{background:#7f1d1df5;border-color:#f8717173}.messaging-toast mat-icon{font-size:18px;width:18px;height:18px}.status-dot{width:8px;height:8px;border-radius:50%;background:#fff6;flex-shrink:0}.status-dot.connected{background:#22c55e;box-shadow:0 0 0 3px #22c55e2e}.status-dot.connecting{background:#f59e0b;animation:blink 1s infinite}.status-dot.disconnected{background:#ef4444;box-shadow:0 0 0 3px #ef444424}@keyframes blink{50%{opacity:.3}}.sidebar.floating{position:fixed!important;right:unset!important;left:80px;top:80px;transform:none!important;border-radius:12px;overflow:hidden;resize:none;min-width:280px;min-height:320px}.sidebar.floating:not(.open){display:none}.drag-handle{cursor:grab;-webkit-user-select:none;user-select:none}.drag-handle:active{cursor:grabbing}.float-resize-corner{position:absolute;bottom:0;right:0;width:16px;height:16px;cursor:se-resize;background:linear-gradient(135deg,transparent 50%,rgba(255,255,255,.25) 50%);border-bottom-right-radius:12px}@media (max-width: 480px){.sidebar{width:100%!important}.resize-handle{display:none}}.lb-overlay{position:fixed;inset:0;background:#000000e0;display:flex;align-items:center;justify-content:center;z-index:99999;cursor:pointer}.lb-overlay.lb-detached{inset:unset;background:#0c1f35;border:1px solid rgba(255,255,255,.18);border-radius:12px;box-shadow:0 12px 48px #000000b3;display:flex;flex-direction:column;overflow:hidden;cursor:default;min-width:240px;min-height:200px}.lb-drag-bar{display:flex;align-items:center;justify-content:space-between;padding:6px 8px 6px 12px;background:#041322;border-bottom:1px solid rgba(255,255,255,.12);cursor:grab;flex-shrink:0;-webkit-user-select:none;user-select:none}.lb-drag-bar:active{cursor:grabbing}.lb-drag-title{font-size:12px;color:#fff9;letter-spacing:.4px}.lb-drag-actions{display:flex;gap:2px}.lb-action-btn{background:transparent;border:none;border-radius:6px;width:28px;height:28px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#ffffffb3;transition:background .15s}.lb-action-btn:hover{background:#ffffff26}.lb-action-btn mat-icon{font-size:16px;width:16px;height:16px}.lb-img{max-width:92vw;max-height:92vh;border-radius:8px;box-shadow:0 8px 40px #0009;cursor:default}.lb-img.lb-img-detached{max-width:100%;max-height:100%;border-radius:0;box-shadow:none;object-fit:contain;flex:1}.lb-close{position:absolute;top:16px;right:16px;background:#ffffff26;border:none;border-radius:50%;width:36px;height:36px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#fff;transition:background .15s}.lb-close:hover{background:#ffffff4d}.lb-detach-btn{position:absolute;top:16px;right:60px;background:#ffffff26;border:none;border-radius:50%;width:36px;height:36px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#fff;transition:background .15s}.lb-detach-btn:hover{background:#ffffff4d}.lb-resize-corner{position:absolute;bottom:0;right:0;width:16px;height:16px;cursor:se-resize;background:linear-gradient(135deg,transparent 50%,rgba(255,255,255,.2) 50%);border-bottom-right-radius:12px}\n"], dependencies: [{ kind: "ngmodule", type: CommonModule }, { kind: "directive", type: i3.NgIf, selector: "[ngIf]", inputs: ["ngIf", "ngIfThen", "ngIfElse"] }, { kind: "ngmodule", type: FormsModule }, { kind: "ngmodule", type: MatIconModule }, { kind: "component", type: i5.MatIcon, selector: "mat-icon", inputs: ["color", "inline", "svgIcon", "fontSet", "fontIcon"], exportAs: ["matIcon"] }, { kind: "ngmodule", type: MatButtonModule }, { kind: "component", type: i6.MatIconButton, selector: "button[mat-icon-button]", exportAs: ["matButton"] }, { kind: "ngmodule", type: MatTooltipModule }, { kind: "directive", type: i8.MatTooltip, selector: "[matTooltip]", inputs: ["matTooltipPosition", "matTooltipPositionAtOrigin", "matTooltipDisabled", "matTooltipShowDelay", "matTooltipHideDelay", "matTooltipTouchGestures", "matTooltip", "matTooltipClass"], exportAs: ["matTooltip"] }, { kind: "component", type: InboxListComponent, selector: "app-inbox-list" }, { kind: "component", type: ChatThreadComponent, selector: "app-chat-thread", outputs: ["lightboxOpen"] }, { kind: "component", type: NewConversationComponent, selector: "app-new-conversation" }, { kind: "component", type: GroupManagerComponent, selector: "app-group-manager" }, { kind: "component", type: TicketChatComponent, selector: "app-ticket-chat", outputs: ["lightboxOpen"] }] });
 }
 i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: ChatPanelComponent, decorators: [{
             type: Component,
@@ -9362,7 +9396,7 @@ i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImpo
         ></app-chat-thread>
         <app-new-conversation *ngIf="activeView === 'new-conversation'"></app-new-conversation>
         <app-group-manager *ngIf="activeView === 'group-manager'"></app-group-manager>
-        <app-ticket-chat *ngIf="activeView === 'ticket'"></app-ticket-chat>
+        <app-ticket-chat *ngIf="activeView === 'ticket'" (lightboxOpen)="openLightbox($event)"></app-ticket-chat>
       </div>
 
       <div *ngIf="toast" class="messaging-toast" [class.success]="toast.type === 'success'" [class.error]="toast.type === 'error'">

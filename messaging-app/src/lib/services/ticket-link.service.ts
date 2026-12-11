@@ -120,21 +120,18 @@ export class TicketLinkService {
       next: (file) => {
         if (!file.base64_data) return;
         const mime = file.mime_type || 'application/octet-stream';
-        const dataUrl = `data:${mime};base64,${file.base64_data}`;
-        const name = filename || file.filename || 'attachment';
-        fetch(dataUrl)
-          .then((response) => response.blob())
-          .then((blob) => {
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = name;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            URL.revokeObjectURL(url);
-          })
-          .catch(() => undefined);
+        const binary = atob(file.base64_data);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+        const blob = new Blob([bytes], { type: mime });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename || file.filename || 'attachment';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
       },
     });
   }

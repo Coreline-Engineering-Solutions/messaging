@@ -1,9 +1,10 @@
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, EventEmitter, OnDestroy, OnInit, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { Subscription, switchMap } from 'rxjs';
+import { MessageInputComponent, MessagePayload, MessageTextPayload } from '../message-input/message-input.component';
 import { MessagingStoreService } from '../../services/messaging-store.service';
 import { Contact, getContactDisplayName } from '../../models/messaging.models';
 import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/ticket-link.service';
@@ -15,7 +16,7 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
 @Component({
   selector: 'app-ticket-chat',
   standalone: true,
-  imports: [CommonModule, FormsModule, MatIconModule, MatButtonModule],
+  imports: [CommonModule, FormsModule, MatIconModule, MatButtonModule, MessageInputComponent],
   template: `
     <div class="ticket-chat">
       <div class="ticket-header">
@@ -41,15 +42,18 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
           <input #ticketFileInput type="file" multiple hidden (change)="onTicketFiles($event)" />
         </div>
         <p class="empty" *ngIf="!ticket.attachments?.length">No files on this ticket yet.</p>
-        <div class="file-row" *ngFor="let file of ticket.attachments">
-          <mat-icon>attach_file</mat-icon>
-          <span class="file-name">{{ file.filename || 'File' }}</span>
-          <button type="button" class="icon-btn" *ngIf="isImage(file.filename)" title="View" (click)="viewFile(file.file_id, file.filename)">
-            <mat-icon>visibility</mat-icon>
-          </button>
-          <button type="button" class="icon-btn" title="Download" (click)="download(file.file_id, file.filename)">
-            <mat-icon>download</mat-icon>
-          </button>
+        <div class="attach-grid" *ngIf="ticket.attachments?.length">
+          <div class="media-wrapper" *ngFor="let file of ticket.attachments">
+            <img *ngIf="isImage(file.filename) && preview(file.file_id) as src" [src]="src" class="media-img" [alt]="file.filename || 'Image'" (click)="viewFile(file.file_id, file.filename)" />
+            <div class="file-fallback" *ngIf="!isImage(file.filename) || !preview(file.file_id)">
+              <mat-icon>attach_file</mat-icon>
+              <span>{{ file.filename || 'File' }}</span>
+            </div>
+            <div class="attachment-actions">
+              <button type="button" *ngIf="isImage(file.filename)" title="Open image" (click)="viewFile(file.file_id, file.filename)"><mat-icon>open_in_full</mat-icon></button>
+              <button type="button" title="Download" (click)="download(file.file_id, file.filename)"><mat-icon>download</mat-icon></button>
+            </div>
+          </div>
         </div>
 
         <label class="section-title" for="ticket-status">Status</label>
@@ -70,8 +74,17 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
           <span [class.done]="item.done">{{ item.title }}</span>
         </label>
         <div class="composer-row">
-          <input class="grow" [(ngModel)]="subtaskTitle" placeholder="Add a subtask" [disabled]="busy" />
-          <button type="button" class="text-btn" (click)="addSubtask()" [disabled]="busy || !subtaskTitle.trim()">Add</button>
+          <textarea
+            class="message-textarea"
+            [(ngModel)]="subtaskTitle"
+            rows="1"
+            placeholder="Add a subtask"
+            [disabled]="busy"
+            (input)="growComposer($event)"
+          ></textarea>
+          <button type="button" class="send-btn" (click)="addSubtask()" [disabled]="busy || !subtaskTitle.trim()" title="Add subtask">
+            <mat-icon>send</mat-icon>
+          </button>
         </div>
 
         <div class="section-title">People</div>
@@ -97,29 +110,42 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
         </div>
 
         <div class="section-title">Conversation</div>
-        <p class="empty" *ngIf="!ticket.service_comments?.length">No comments yet.</p>
-        <div class="comment" *ngFor="let msg of ticket.service_comments">
-          <div class="comment-top">
-            <span>{{ msg.user }}</span>
-            <span>{{ msg.timestamp | date:'short' }}</span>
-          </div>
-          <p *ngIf="msg.message">{{ msg.message }}</p>
-          <div class="file-row" *ngFor="let file of msg.attachments">
-            <img
-              *ngIf="isImage(file.filename) && preview(file.file_id) as src"
-              [src]="src"
-              class="comment-image"
-              [alt]="file.filename || 'Image'"
-              (click)="viewFile(file.file_id, file.filename)"
-            />
-            <mat-icon *ngIf="!isImage(file.filename)">attach_file</mat-icon>
-            <span class="file-name">{{ file.filename || 'File' }}</span>
-            <button type="button" class="icon-btn" *ngIf="isImage(file.filename)" title="View" (click)="viewFile(file.file_id, file.filename)">
-              <mat-icon>visibility</mat-icon>
-            </button>
-            <button type="button" class="icon-btn" title="Download" (click)="download(file.file_id, file.filename)">
-              <mat-icon>download</mat-icon>
-            </button>
+        <p class="empty" *ngIf="!ticket.service_comments?.length">No messages yet.</p>
+        <div
+          class="message-bubble-row"
+          *ngFor="let msg of ticket.service_comments"
+          [class.own]="isOwn(msg.user)"
+          [class.other]="!isOwn(msg.user)"
+        >
+          <div class="sender-name" *ngIf="!isOwn(msg.user)" [style.color]="bubbleColor(msg.user)">{{ msg.user }}</div>
+          <div
+            class="message-bubble"
+            [class.own-bubble]="isOwn(msg.user)"
+            [style.background]="isOwn(msg.user) ? null : bubbleColor(msg.user)"
+          >
+            <p *ngIf="msg.message">{{ msg.message }}</p>
+            <div class="media-wrapper" *ngFor="let file of msg.attachments">
+              <img
+                *ngIf="isImage(file.filename) && preview(file.file_id) as src"
+                [src]="src"
+                class="media-img"
+                [alt]="file.filename || 'Image'"
+                (click)="viewFile(file.file_id, file.filename)"
+              />
+              <div class="file-fallback" *ngIf="!isImage(file.filename) || !preview(file.file_id)">
+                <mat-icon>attach_file</mat-icon>
+                <span>{{ file.filename || 'File' }}</span>
+              </div>
+              <div class="attachment-actions">
+                <button type="button" *ngIf="isImage(file.filename)" title="Open image" (click)="viewFile(file.file_id, file.filename)">
+                  <mat-icon>open_in_full</mat-icon>
+                </button>
+                <button type="button" title="Download" (click)="download(file.file_id, file.filename)">
+                  <mat-icon>download</mat-icon>
+                </button>
+              </div>
+            </div>
+            <span class="msg-time">{{ msg.timestamp | date:'shortTime' }}</span>
           </div>
         </div>
       </div>
@@ -128,31 +154,12 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
         <div class="empty">{{ error || (loading ? 'Loading ticket...' : 'Ticket not available.') }}</div>
       </ng-template>
 
-      <div class="composer" *ngIf="ticket">
-        <div class="pending" *ngIf="commentFiles.length">
-          <span *ngFor="let file of commentFiles; let i = index">
-            {{ file.name }}
-            <button type="button" (click)="commentFiles.splice(i, 1)">×</button>
-          </span>
-        </div>
-        <div class="input-shell">
-          <button type="button" class="icon-btn" (click)="commentFileInput.click()" [disabled]="busy" title="Attach files">
-            <mat-icon>attach_file</mat-icon>
-          </button>
-          <input #commentFileInput type="file" multiple hidden (change)="onCommentFiles($event)" />
-          <textarea
-            [(ngModel)]="draft"
-            rows="1"
-            placeholder="Message everyone on this ticket..."
-            [disabled]="busy"
-            (input)="growComposer($event)"
-          ></textarea>
-          <button type="button" class="send-btn" (click)="send()" [disabled]="busy || (!draft.trim() && !commentFiles.length)" title="Send">
-            <mat-icon>send</mat-icon>
-          </button>
-        </div>
-        <p class="error" *ngIf="error && ticket">{{ error }}</p>
-      </div>
+      <app-message-input
+        *ngIf="ticket"
+        (messageSent)="onText($event)"
+        (messageWithFiles)="onFiles($event)"
+      ></app-message-input>
+      <p class="error" *ngIf="error && ticket">{{ error }}</p>
       <div class="viewer" *ngIf="viewerUrl" (click)="viewerUrl = ''">
         <img [src]="viewerUrl" [alt]="viewerName" (click)="$event.stopPropagation()" />
         <div class="viewer-actions" (click)="$event.stopPropagation()">
@@ -196,10 +203,58 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
       color: #7dd3fc;
       cursor: pointer;
     }
-    .file-row { color: #e2e8f0; padding: 6px 0; min-width: 0; flex-wrap: wrap; }
+    .attach-grid { display: flex; flex-wrap: wrap; gap: 8px; }
     .file-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-    .comment { padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,0.06); max-width: 100%; min-width: 0; box-sizing: border-box; }
-    .comment-image { display: block; width: 100%; max-height: 180px; margin-top: 8px; border-radius: 8px; cursor: pointer; object-fit: contain; background: rgba(0,0,0,0.25); }
+    .message-bubble-row { display: flex; flex-direction: column; max-width: 78%; min-width: 0; }
+    .message-bubble-row.own { align-self: flex-end; align-items: flex-end; }
+    .message-bubble-row.other { align-self: flex-start; align-items: flex-start; }
+    .sender-name { font-size: 11px; font-weight: 700; margin: 0 8px 2px; }
+    .message-bubble {
+      max-width: 100%;
+      min-width: 0;
+      padding: 8px 12px 6px;
+      border-radius: 14px;
+      color: #f5f7ff;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+    }
+    .message-bubble.own-bubble { background: #0a3d62; border-bottom-right-radius: 5px; }
+    .message-bubble-row.other .message-bubble { border-bottom-left-radius: 5px; }
+    .message-bubble p, .file-fallback span {
+      margin: 0;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .msg-time { display: block; margin-top: 4px; font-size: 10px; color: rgba(255,255,255,0.55); text-align: right; }
+    .media-wrapper {
+      position: relative;
+      width: 180px;
+      max-width: 100%;
+      height: 180px;
+      margin-top: 6px;
+      border-radius: 10px;
+      overflow: hidden;
+      background: rgba(255,255,255,0.08);
+    }
+    .media-img { width: 100%; height: 100%; object-fit: cover; cursor: zoom-in; display: block; }
+    .file-fallback { display: flex; align-items: center; gap: 6px; height: 100%; padding: 8px; box-sizing: border-box; }
+    .attachment-actions {
+      position: absolute; top: 6px; right: 6px; display: flex; gap: 4px;
+    }
+    .attachment-actions button {
+      width: 28px; height: 28px; border: 0; border-radius: 8px;
+      background: rgba(0,0,0,0.55); color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    }
+    .attachment-actions mat-icon { font-size: 16px; width: 16px; height: 16px; }
+    .composer-row {
+      display: flex; align-items: flex-end; gap: 4px;
+      background: rgba(255,255,255,0.1); border-radius: 24px; padding: 4px 4px 4px 12px;
+    }
+    .message-textarea {
+      flex: 1; min-width: 0; width: 100%; max-height: 140px; resize: none; overflow-x: hidden;
+      border: 0; outline: none; background: transparent; color: #fff; font: inherit; line-height: 1.4;
+      white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; padding: 8px 0;
+    }
     .composer { border-top: 1px solid rgba(255,255,255,0.12); padding: 10px 12px 14px; }
     select, .grow, .people-search input, .composer-row input {
       width: 100%;
@@ -289,6 +344,7 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
   `],
 })
 export class TicketChatComponent implements OnInit, OnDestroy {
+  @Output() lightboxOpen = new EventEmitter<string>();
   ticketRef = '';
   ticket: LinkedTicket | null = null;
   loading = false;
@@ -418,17 +474,23 @@ export class TicketChatComponent implements OnInit, OnDestroy {
   }
 
   viewFile(fileId: string, filename?: string): void {
+    const open = (url: string) => {
+      if (!url) return;
+      this.viewerUrl = url;
+      this.lightboxOpen.emit(url);
+    };
     const ready = this.preview(fileId);
-    this.viewerId = fileId;
-    this.viewerName = filename || 'Image';
     if (ready) {
-      this.viewerUrl = ready;
+      open(ready);
       return;
     }
     this.tickets.fileDataUrl(fileId).subscribe({
       next: (url) => {
         this.previews.set(fileId, url);
-        this.viewerUrl = url;
+        open(url);
+      },
+      error: () => {
+        this.error = 'Could not open that image.';
       },
     });
   }
@@ -466,32 +528,49 @@ export class TicketChatComponent implements OnInit, OnDestroy {
     });
   }
 
-  send(): void {
+  isOwn(user: string): boolean {
+    const mine = (this.tickets.actor || '').trim().toLowerCase();
+    return !!mine && mine === (user || '').trim().toLowerCase();
+  }
+
+  bubbleColor(user: string): string {
+    const colors = ['#0d2540', '#1d4e3a', '#4a2c4a', '#3d3a1f', '#1e3a5f', '#3a2a1a', '#243044', '#12343b'];
+    let hash = 0;
+    for (const ch of user || '?') hash = (hash * 33 + ch.charCodeAt(0)) >>> 0;
+    return colors[hash % colors.length];
+  }
+
+  onText(payload: MessageTextPayload): void {
+    this.postMessage(payload.text, []);
+  }
+
+  onFiles(payload: MessagePayload): void {
+    this.postMessage(payload.text, payload.files);
+  }
+
+  private postMessage(text: string, files: File[]): void {
     if (!this.ticket || this.busy) return;
-    const text = this.draft.trim();
-    if (!text && this.commentFiles.length === 0) return;
-    const files = [...this.commentFiles];
+    const body = (text || '').trim();
+    if (!body && files.length === 0) return;
     this.busy = true;
     this.error = '';
     this.tickets.uploadFiles(files).pipe(
-      switchMap((uploaded) => this.tickets.addComment(this.ticket!.pk, text, uploaded)),
+      switchMap((uploaded) => this.tickets.addComment(this.ticket!.pk, body, uploaded)),
     ).subscribe({
       next: (updated) => {
         this.ticket = updated;
-        this.draft = '';
-        this.commentFiles = [];
         this.busy = false;
         this.loadImagePreviews(updated);
       },
       error: () => {
         this.busy = false;
-        this.error = 'Could not post that comment.';
+        this.error = 'Could not post that message.';
       },
     });
   }
 
   isImage(filename?: string): boolean {
-    return !!filename && /\.(png|jpe?g|gif|bmp|webp|svg|ico|tiff)$/i.test(filename);
+    return !!filename && /\.(png|jpe?g|gif|bmp|webp|svg|ico|tiff?)$/i.test(filename);
   }
 
   preview(fileId: string): string | null {
