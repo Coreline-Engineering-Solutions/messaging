@@ -58,12 +58,13 @@ type TicketSection = 'available' | 'log';
 
           <ng-container *ngIf="ticketSection === 'available'">
           <div
-            *ngFor="let ticket of myTickets"
+            *ngFor="let ticket of orderedTickets"
             class="ticket-item"
             [class.unseen]="!ticket.is_seen"
           >
             <div class="ticket-item-header">
               <span class="ticket-ref">{{ ticket.ticket_ref }}</span>
+              <span class="ticket-new" *ngIf="!ticket.is_seen">New</span>
               <span class="ticket-status" [attr.data-status]="ticket.ticket_status">{{ ticket.ticket_status }}</span>
             </div>
             <div class="ticket-item-body">
@@ -300,6 +301,7 @@ WHERE status = 'Open';</code></pre>
           matTooltipPosition="above"
         >
           <mat-icon>forum</mat-icon>
+          <span *ngIf="messageUnreadCount > 0" class="tab-badge">{{ messageUnreadCount > 9 ? '9+' : messageUnreadCount }}</span>
         </button>
         <button
           type="button"
@@ -423,14 +425,14 @@ WHERE status = 'Open';</code></pre>
       flex-shrink: 0;
     }
 
-    .inbox-tab--tickets {
+    .inbox-tab {
       position: relative;
     }
 
     .tab-badge {
       position: absolute;
-      top: 0;
-      right: 2px;
+      top: -6px;
+      right: -2px;
       min-width: 14px;
       height: 14px;
       padding: 0 3px;
@@ -488,8 +490,22 @@ WHERE status = 'Open';</code></pre>
     }
 
     .ticket-item.unseen {
-      border-color: rgba(127, 180, 255, 0.45);
-      background: rgba(26, 95, 168, 0.18);
+      border-color: #7fb4ff;
+      background: rgba(26, 95, 168, 0.28);
+      box-shadow: inset 3px 0 0 #60a5fa;
+    }
+
+    .ticket-new {
+      margin-right: auto;
+      margin-left: 8px;
+      background: #ef4444;
+      color: #fff;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 2px 7px;
     }
 
     .ticket-item-header {
@@ -662,7 +678,8 @@ WHERE status = 'Open';</code></pre>
     }
 
     .conversation-item.has-unread {
-      background: rgba(255, 255, 255, 0.15);
+      background: rgba(26, 95, 168, 0.28);
+      box-shadow: inset 3px 0 0 #60a5fa;
     }
 
     .avatar {
@@ -823,7 +840,7 @@ WHERE status = 'Open';</code></pre>
     }
 
     .unread-badge {
-      background: #1a5fa8;
+      background: #ef4444;
       color: #fff;
       border-radius: 10px;
       min-width: 20px;
@@ -1111,13 +1128,13 @@ export class InboxListComponent implements OnInit, OnDestroy {
       if (this.activeTab === 'projects') return [];
       return !isProjectContainer(item);
     });
-    if (!this.searchQuery.trim()) return tabbed;
+    if (!this.searchQuery.trim()) return this.byFreshness(tabbed);
     const q = this.searchQuery.toLowerCase();
-    return tabbed.filter(
+    return this.byFreshness(tabbed.filter(
       (item) =>
         (item.name || '').toLowerCase().includes(q) ||
         (item.last_message_preview || '').toLowerCase().includes(q)
-    );
+    ));
   }
 
   get projectContainers(): InboxItem[] {
@@ -1133,6 +1150,26 @@ export class InboxListComponent implements OnInit, OnDestroy {
           (item.last_message_preview || '').toLowerCase().includes(q)
       );
       return projectMatch || subgroupMatch;
+    });
+  }
+
+  get orderedTickets(): TicketNotificationItem[] {
+    return [...this.myTickets].sort((a, b) => {
+      const unread = Number(!b.is_seen) - Number(!a.is_seen);
+      if (unread) return unread;
+      return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
+    });
+  }
+
+  get messageUnreadCount(): number {
+    return this.inbox.reduce((total, item) => total + (item.unread_count > 0 ? item.unread_count : 0), 0);
+  }
+
+  private byFreshness(items: InboxItem[]): InboxItem[] {
+    return [...items].sort((a, b) => {
+      const unread = Number(b.unread_count > 0) - Number(a.unread_count > 0);
+      if (unread) return unread;
+      return new Date(b.last_message_at || 0).getTime() - new Date(a.last_message_at || 0).getTime();
     });
   }
 

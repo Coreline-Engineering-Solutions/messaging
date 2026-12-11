@@ -35,6 +35,9 @@ export declare class InboxListComponent implements OnInit, OnDestroy {
     ngOnDestroy(): void;
     get filteredInbox(): InboxItem[];
     get projectContainers(): InboxItem[];
+    get orderedTickets(): TicketNotificationItem[];
+    get messageUnreadCount(): number;
+    private byFreshness;
     get showEmptyState(): boolean;
     get emptyStateIcon(): string;
     get emptyStateText(): string;
