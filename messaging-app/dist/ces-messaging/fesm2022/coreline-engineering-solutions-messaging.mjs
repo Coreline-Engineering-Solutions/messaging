@@ -2639,22 +2639,188 @@ i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImpo
                     args: [MESSAGING_CONFIG]
                 }] }] });
 
+class TicketLinkService {
+    http;
+    auth;
+    config;
+    constructor(http, auth, config) {
+        this.http = http;
+        this.auth = auth;
+        this.config = config;
+    }
+    get enabled() {
+        return !!(this.config.ticketApiUrl || '').trim();
+    }
+    base() {
+        return (this.config.ticketApiUrl || '').replace(/\/$/, '');
+    }
+    headers() {
+        const gid = this.auth.sessionGid || '';
+        if (!gid)
+            return {};
+        return { 'X-Session-GID': gid, 'X-Messaging-Session': gid };
+    }
+    get actor() {
+        return this.auth.currentContact?.email || this.auth.currentContact?.username || '';
+    }
+    listTickets() {
+        return this.http.get(`${this.base()}/tickets`, { headers: this.headers() });
+    }
+    getTicket(ticketRef) {
+        return this.http.get(`${this.base()}/tickets/${encodeURIComponent(ticketRef)}`, { headers: this.headers() });
+    }
+    addComment(pk, message, files) {
+        return this.http.post(`${this.base()}/tickets/${pk}/messages`, {
+            message,
+            user: this.actor,
+            attachment_ids: files.map((file) => file.file_id),
+            filenames: files.map((file) => file.filename),
+        }, { headers: this.headers() });
+    }
+    addAttachments(pk, files) {
+        return this.http.patch(`${this.base()}/tickets/${pk}`, {
+            add_attachment_ids: files.map((file) => file.file_id),
+            add_filenames: files.map((file) => file.filename),
+        }, { headers: this.headers() });
+    }
+    fileDataUrl(fileId) {
+        const body = new FormData();
+        body.append('file_id', fileId);
+        return this.http.post(`${this.base()}/storage/retrieve`, body, { headers: this.headers() }).pipe(map((file) => `data:${file.mime_type || 'application/octet-stream'};base64,${file.base64_data || ''}`));
+    }
+    downloadFile(fileId, filename) {
+        const body = new FormData();
+        body.append('file_id', fileId);
+        this.http.post(`${this.base()}/storage/retrieve`, body, { headers: this.headers() }).subscribe({
+            next: (file) => {
+                if (!file.base64_data)
+                    return;
+                const mime = file.mime_type || 'application/octet-stream';
+                const dataUrl = `data:${mime};base64,${file.base64_data}`;
+                const name = filename || file.filename || 'attachment';
+                fetch(dataUrl)
+                    .then((response) => response.blob())
+                    .then((blob) => {
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = name;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    URL.revokeObjectURL(url);
+                })
+                    .catch(() => undefined);
+            },
+        });
+    }
+    setStatus(pk, ticketStatus) {
+        return this.http.patch(`${this.base()}/tickets/${pk}`, {
+            ticket_status: ticketStatus,
+        }, { headers: this.headers() });
+    }
+    addSubtask(pk, title) {
+        return this.http.post(`${this.base()}/tickets/${pk}/subtasks`, {
+            title,
+            priority: 'Med',
+        }, { headers: this.headers() });
+    }
+    setSubtaskDone(pk, subtaskId, done) {
+        return this.http.patch(`${this.base()}/tickets/${pk}/subtasks/${encodeURIComponent(subtaskId)}`, {
+            done,
+        }, { headers: this.headers() });
+    }
+    addMember(pk, email) {
+        return this.http.post(`${this.base()}/tickets/${pk}/members`, { email }, { headers: this.headers() });
+    }
+    connectLive(onTicket) {
+        const httpBase = this.base();
+        const gid = this.auth.sessionGid;
+        if (!httpBase || !gid || typeof WebSocket === 'undefined')
+            return () => undefined;
+        const url = httpBase.replace(/^http/i, 'ws') + '/tickets/ws';
+        let socket = null;
+        let stopped = false;
+        let ping = null;
+        const open = () => {
+            if (stopped)
+                return;
+            socket = new WebSocket(url);
+            socket.onopen = () => {
+                socket?.send(JSON.stringify({ type: 'auth', session_gid: gid }));
+                ping = setInterval(() => socket?.send(JSON.stringify({ type: 'ping' })), 25000);
+            };
+            socket.onmessage = (event) => {
+                try {
+                    const body = JSON.parse(event.data);
+                    const ref = body?.data?.ticket_ref;
+                    if ((body?.type === 'ticket_updated' || body?.type === 'service_comment') && ref) {
+                        onTicket(String(ref));
+                    }
+                }
+                catch { /* ignore */ }
+            };
+            socket.onclose = () => {
+                if (ping)
+                    clearInterval(ping);
+                if (!stopped)
+                    setTimeout(open, 2000);
+            };
+        };
+        open();
+        return () => {
+            stopped = true;
+            if (ping)
+                clearInterval(ping);
+            socket?.close();
+        };
+    }
+    uploadFiles(files) {
+        if (!files.length)
+            return of([]);
+        const uploads = files.map((file) => {
+            const body = new FormData();
+            body.append('file', file, file.name);
+            body.append('category', 'ticket_attachments');
+            return this.http.post(`${this.base()}/storage/upload`, body, {
+                headers: this.headers(),
+            }).pipe(map((result) => ({
+                file_id: (result.file_id || '').trim(),
+                filename: file.name,
+            })));
+        });
+        return forkJoin(uploads);
+    }
+    static ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketLinkService, deps: [{ token: i1.HttpClient }, { token: AuthService }, { token: MESSAGING_CONFIG }], target: i0.ɵɵFactoryTarget.Injectable });
+    static ɵprov = i0.ɵɵngDeclareInjectable({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketLinkService, providedIn: 'root' });
+}
+i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketLinkService, decorators: [{
+            type: Injectable,
+            args: [{ providedIn: 'root' }]
+        }], ctorParameters: () => [{ type: i1.HttpClient }, { type: AuthService }, { type: undefined, decorators: [{
+                    type: Inject,
+                    args: [MESSAGING_CONFIG]
+                }] }] });
+
 class TicketNotificationService {
     http;
     auth;
     ws;
+    ticketLink;
     config;
     tickets$ = new BehaviorSubject([]);
     unseenCount$ = new BehaviorSubject(0);
     wsSub = null;
     wsStatusSub = null;
     listening = false;
+    stopLive = null;
     tickets = this.tickets$.asObservable();
     unseenCount = this.unseenCount$.asObservable();
-    constructor(http, auth, ws, config) {
+    constructor(http, auth, ws, ticketLink, config) {
         this.http = http;
         this.auth = auth;
         this.ws = ws;
+        this.ticketLink = ticketLink;
         this.config = config;
     }
     get enabled() {
@@ -2685,12 +2851,15 @@ class TicketNotificationService {
         this.wsStatusSub = this.ws.status$
             .pipe(filter((status) => status === 'authenticated'))
             .subscribe(() => this.refresh());
+        this.stopLive = this.ticketLink.connectLive(() => this.loadTickets());
     }
     stopListening() {
         this.wsSub?.unsubscribe();
         this.wsSub = null;
         this.wsStatusSub?.unsubscribe();
         this.wsStatusSub = null;
+        this.stopLive?.();
+        this.stopLive = null;
         this.listening = false;
     }
     refresh() {
@@ -2762,7 +2931,7 @@ class TicketNotificationService {
     }
     fetchTickets(email) {
         return this.http
-            .get(`${this.apiBase()}/notifications/my-tickets/${encodeURIComponent(email)}`, {
+            .get(`${this.apiBase()}/notifications/ticket-work/${encodeURIComponent(email)}`, {
             headers: this.sessionHeaders(),
         })
             .pipe(tap((tickets) => this.tickets$.next(tickets || [])), catchError(() => {
@@ -2808,13 +2977,13 @@ class TicketNotificationService {
         const match = document.cookie.match(new RegExp(`(?:^|; )${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}=([^;]*)`));
         return match ? decodeURIComponent(match[1]) : null;
     }
-    static ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketNotificationService, deps: [{ token: i1.HttpClient }, { token: AuthService }, { token: MessagingWebSocketService }, { token: MESSAGING_CONFIG }], target: i0.ɵɵFactoryTarget.Injectable });
+    static ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketNotificationService, deps: [{ token: i1.HttpClient }, { token: AuthService }, { token: MessagingWebSocketService }, { token: TicketLinkService }, { token: MESSAGING_CONFIG }], target: i0.ɵɵFactoryTarget.Injectable });
     static ɵprov = i0.ɵɵngDeclareInjectable({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketNotificationService, providedIn: 'root' });
 }
 i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketNotificationService, decorators: [{
             type: Injectable,
             args: [{ providedIn: 'root' }]
-        }], ctorParameters: () => [{ type: i1.HttpClient }, { type: AuthService }, { type: MessagingWebSocketService }, { type: undefined, decorators: [{
+        }], ctorParameters: () => [{ type: i1.HttpClient }, { type: AuthService }, { type: MessagingWebSocketService }, { type: TicketLinkService }, { type: undefined, decorators: [{
                     type: Inject,
                     args: [MESSAGING_CONFIG]
                 }] }] });
@@ -4521,108 +4690,6 @@ WHERE status = 'Open';</code></pre>
     </div>
   `, styles: [".inbox-container{display:flex;flex-direction:column;height:100%;background:transparent;container-type:inline-size}.search-bar{display:flex;align-items:center;margin:8px 16px;padding:8px 12px;background:transparent;border-radius:10px}.search-icon{color:#ffffffb3;font-size:18px;width:20px;height:20px;margin-right:8px}.search-input{flex:1;border:none;outline:none;background:transparent;font-size:14px;color:#fff}.search-input::placeholder{color:#fff9}.inbox-tabs{display:grid;grid-template-columns:repeat(var(--tab-count, 5),minmax(0,1fr));gap:5px;padding:10px 16px 12px;border-top:1px solid rgba(255,255,255,.1);flex-shrink:0}.inbox-tab--tickets{position:relative}.tab-badge{position:absolute;top:0;right:2px;min-width:14px;height:14px;padding:0 3px;border-radius:7px;background:#ef4444;color:#fff;font-size:9px;font-weight:700;line-height:14px;text-align:center}.ticket-section-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 12px 4px}.ticket-section-tab{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:0;border:1px solid rgba(255,255,255,.16);background:#ffffff0f;color:#ffffffc7;border-radius:8px;padding:7px 8px;font-size:12px;font-weight:700;cursor:pointer}.ticket-section-tab mat-icon{font-size:15px;width:15px;height:15px}.ticket-section-tab.active{background:#1a5fa866;border-color:#7fb4ff80;color:#fff}.ticket-item{position:relative;margin:8px 12px;padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:#ffffff0a}.ticket-item.unseen{border-color:#7fb4ff73;background:#1a5fa82e}.ticket-item-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}.ticket-ref{font-weight:700;font-size:13px;color:#fff}.ticket-status{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.03em;padding:2px 6px;border-radius:4px;background:#ffffff1f;color:#ffffffd9;white-space:nowrap}.ticket-item-body{margin-bottom:10px}.ticket-type{margin:0 0 4px;font-size:12px;color:#ffffffe6}.ticket-meta{margin:0;font-size:11px;color:#ffffffa6}.ticket-item-actions{display:flex;flex-wrap:wrap;gap:6px}.ticket-action-btn{display:inline-flex;align-items:center;gap:4px;border:1px solid rgba(255,255,255,.2);background:#ffffff14;color:#ffffffe6;border-radius:6px;padding:5px 8px;font-size:11px;font-weight:600;cursor:pointer}.ticket-action-btn mat-icon{font-size:14px;width:14px;height:14px}.ticket-action-btn--primary{border-color:#7fb4ff80;background:#1a5fa859;color:#fff}.ticket-action-btn:hover{background:#ffffff24}.ticket-unseen-dot{position:absolute;top:10px;left:6px;width:6px;height:6px;border-radius:50%;background:#60a5fa}.inbox-tab{min-width:0;border:1px solid rgba(255,255,255,.14);background:#ffffff0f;color:#ffffffb8;border-radius:999px;padding:6px 4px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:background .15s,border-color .15s,color .15s}.inbox-tab mat-icon{font-size:clamp(17px,6cqw,21px);width:clamp(17px,6cqw,21px);height:clamp(17px,6cqw,21px);line-height:clamp(17px,6cqw,21px)}.inbox-tab:hover{background:#ffffff1f;color:#fff}.inbox-tab.active{background:#1a5fa859;border-color:#7fb4ff73;color:#fff}@container (max-width: 330px){.inbox-tabs{gap:3px;padding:8px 8px 10px}.inbox-tab{padding:6px 2px;letter-spacing:-.2px}}@container (max-width: 280px){.inbox-tabs{gap:2px;padding-left:6px;padding-right:6px}.inbox-tab{font-size:8.5px}}.conversation-list{flex:1;overflow-y:auto;scrollbar-width:none;-ms-overflow-style:none}.conversation-list::-webkit-scrollbar{display:none}.conversation-item{display:flex;align-items:center;padding:12px 16px;cursor:pointer;transition:background .15s;gap:12px}.conversation-item:hover{background:#ffffff1a}.conversation-item.has-unread{background:#ffffff26}.avatar{width:48px;height:48px;border-radius:50%;background:#0d2540;display:flex;align-items:center;justify-content:center;flex-shrink:0}.avatar mat-icon{color:#ffffffb3;font-size:24px}.group-avatar{background:#0a1f38}.group-avatar mat-icon{color:#ffffffb3}.project-avatar{background:#2563eb33}.project-avatar mat-icon{color:#bfdbfe}.project-container{border-bottom:1px solid rgba(255,255,255,.06)}.project-header{display:flex;align-items:center;padding:12px 16px;cursor:pointer;gap:12px;transition:background .15s}.project-header:hover{background:#ffffff14}.subgroup-create{width:28px;height:28px;border:1px solid rgba(191,219,254,.35);border-radius:999px;background:#2563eb2e;color:#bfdbfe;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0}.subgroup-create mat-icon{font-size:18px;width:18px;height:18px}.expand-icon{color:#fff9;font-size:20px;width:20px;height:20px;flex-shrink:0}.subgroup-list{padding-bottom:6px}.subgroup-item{padding-left:32px;background:#ffffff06}.subgroup-avatar{width:38px;height:38px;background:#3b82f624}.subgroup-avatar mat-icon{color:#dbeafe;font-size:21px}.empty-subgroups{padding:8px 16px 12px 92px;color:#ffffff8c;font-size:12px}.conversation-info{flex:1;min-width:0}.info-top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:2px}.conv-name{font-weight:600;font-size:14px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:200px}.conv-time{font-size:11px;color:#ffffffb3;flex-shrink:0;margin-left:8px}.info-bottom{display:flex;justify-content:space-between;align-items:center;gap:6px}.conv-preview{font-size:13px;color:#ffffffb3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}.has-unread .conv-name{color:#fff}.has-unread .conv-preview{color:#ffffffe6;font-weight:500}.unread-badge{background:#1a5fa8;color:#fff;border-radius:10px;min-width:20px;height:20px;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;padding:0 6px;flex-shrink:0}.mention-badge{width:20px;height:20px;border-radius:999px;background:#7fb4ff33;border:1px solid rgba(127,180,255,.55);color:#bfdbfe;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;flex-shrink:0;margin-left:6px;box-shadow:0 0 0 2px #7fb4ff0f}.empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:48px 24px;color:#9ca3af}.empty-state mat-icon{font-size:48px;width:48px;height:48px;margin-bottom:12px}.empty-state p{margin:0 0 16px;font-size:14px}.settings-panel{padding:16px;color:#fff;display:flex;flex-direction:column;gap:12px}.settings-card{border-radius:14px;background:#ffffff12;border:1px solid rgba(255,255,255,.12);padding:16px;box-shadow:0 10px 28px #0000002e}.settings-header{display:flex;gap:12px;align-items:flex-start;margin-bottom:16px}.settings-icon{width:36px;height:36px;border-radius:10px;background:#1a5fa859;display:flex;align-items:center;justify-content:center;flex-shrink:0}.settings-icon mat-icon{color:#bfdbfe}.settings-icon.display-icon{background:#86efac24}.settings-icon.display-icon mat-icon{color:#bbf7d0}.settings-header h4{margin:0 0 4px;font-size:15px;font-weight:700}.settings-header p{margin:0;color:#ffffffa6;font-size:12px;line-height:1.4}.settings-toggle{width:100%;justify-content:center;border-radius:10px;color:#fff!important;border-color:#fff3!important;margin-bottom:16px}.settings-toggle mat-icon{margin-right:8px;font-size:18px;width:18px;height:18px}.volume-label{display:flex;justify-content:space-between;align-items:center;color:#ffffffc7;font-size:12px;font-weight:600;margin-bottom:8px}.settings-volume{width:100%;accent-color:#7fb4ff;cursor:pointer;margin-bottom:12px}.settings-preview{margin:0 0 16px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:#ffffff0f;color:#f5f7ff;box-sizing:border-box}.message-preview{padding:9px 11px;line-height:1.35}.code-preview{padding:10px 11px;overflow:hidden;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,Liberation Mono,monospace;line-height:1.45;white-space:pre-wrap;color:#dbeafe;background:#061827;margin-bottom:0}.context-menu{position:fixed;z-index:10001;background:#071d30;border-radius:8px;padding:4px 0;box-shadow:0 8px 24px #0000004d;min-width:200px}.ctx-item{display:flex;align-items:center;gap:10px;padding:10px 16px;cursor:pointer;color:#ffffffe6;font-size:13px;transition:background .15s}.ctx-item:hover{background:#ffffff1a}.ctx-item mat-icon{font-size:18px;width:18px;height:18px}.ctx-danger{color:#f87171}.ctx-danger:hover{background:#f8717126}.ctx-backdrop{position:fixed;inset:0;z-index:10000}\n"] }]
         }], ctorParameters: () => [{ type: MessagingStoreService }, { type: TicketNotificationService }] });
-
-class TicketLinkService {
-    http;
-    auth;
-    config;
-    constructor(http, auth, config) {
-        this.http = http;
-        this.auth = auth;
-        this.config = config;
-    }
-    get enabled() {
-        return !!(this.config.ticketApiUrl || '').trim();
-    }
-    base() {
-        return (this.config.ticketApiUrl || '').replace(/\/$/, '');
-    }
-    headers() {
-        const gid = this.auth.sessionGid || '';
-        if (!gid)
-            return {};
-        return { 'X-Session-GID': gid, 'X-Messaging-Session': gid };
-    }
-    get actor() {
-        return this.auth.currentContact?.email || this.auth.currentContact?.username || '';
-    }
-    listTickets() {
-        return this.http.get(`${this.base()}/tickets`, { headers: this.headers() });
-    }
-    getTicket(ticketRef) {
-        return this.http.get(`${this.base()}/tickets/${encodeURIComponent(ticketRef)}`, { headers: this.headers() });
-    }
-    addComment(pk, message, files) {
-        return this.http.post(`${this.base()}/tickets/${pk}/messages`, {
-            message,
-            user: this.actor,
-            attachment_ids: files.map((file) => file.file_id),
-            filenames: files.map((file) => file.filename),
-        }, { headers: this.headers() });
-    }
-    addAttachments(pk, files) {
-        return this.http.patch(`${this.base()}/tickets/${pk}`, {
-            add_attachment_ids: files.map((file) => file.file_id),
-            add_filenames: files.map((file) => file.filename),
-        }, { headers: this.headers() });
-    }
-    fileDataUrl(fileId) {
-        const body = new FormData();
-        body.append('file_id', fileId);
-        return this.http.post(`${this.base()}/storage/retrieve`, body, { headers: this.headers() }).pipe(map((file) => `data:${file.mime_type || 'application/octet-stream'};base64,${file.base64_data || ''}`));
-    }
-    downloadFile(fileId, filename) {
-        const body = new FormData();
-        body.append('file_id', fileId);
-        this.http.post(`${this.base()}/storage/retrieve`, body, { headers: this.headers() }).subscribe({
-            next: (file) => {
-                if (!file.base64_data)
-                    return;
-                const mime = file.mime_type || 'application/octet-stream';
-                const dataUrl = `data:${mime};base64,${file.base64_data}`;
-                const name = filename || file.filename || 'attachment';
-                fetch(dataUrl)
-                    .then((response) => response.blob())
-                    .then((blob) => {
-                    const url = URL.createObjectURL(blob);
-                    const link = document.createElement('a');
-                    link.href = url;
-                    link.download = name;
-                    document.body.appendChild(link);
-                    link.click();
-                    document.body.removeChild(link);
-                    URL.revokeObjectURL(url);
-                })
-                    .catch(() => undefined);
-            },
-        });
-    }
-    uploadFiles(files) {
-        if (!files.length)
-            return of([]);
-        const uploads = files.map((file) => {
-            const body = new FormData();
-            body.append('file', file, file.name);
-            body.append('category', 'ticket_attachments');
-            return this.http.post(`${this.base()}/storage/upload`, body, {
-                headers: this.headers(),
-            }).pipe(map((result) => ({
-                file_id: (result.file_id || '').trim(),
-                filename: file.name,
-            })));
-        });
-        return forkJoin(uploads);
-    }
-    static ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketLinkService, deps: [{ token: i1.HttpClient }, { token: AuthService }, { token: MESSAGING_CONFIG }], target: i0.ɵɵFactoryTarget.Injectable });
-    static ɵprov = i0.ɵɵngDeclareInjectable({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketLinkService, providedIn: 'root' });
-}
-i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketLinkService, decorators: [{
-            type: Injectable,
-            args: [{ providedIn: 'root' }]
-        }], ctorParameters: () => [{ type: i1.HttpClient }, { type: AuthService }, { type: undefined, decorators: [{
-                    type: Inject,
-                    args: [MESSAGING_CONFIG]
-                }] }] });
 
 class MessageInputComponent {
     tickets;
@@ -8235,8 +8302,12 @@ class TicketChatComponent {
     error = '';
     draft = '';
     commentFiles = [];
+    subtaskTitle = '';
+    memberEmail = '';
+    statuses = ['Open', 'In Progress', 'Awaiting Feedback', 'Reopened', 'Closed'];
     previews = new Map();
     sub = new Subscription();
+    stopLive = null;
     constructor(store, tickets) {
         this.store = store;
         this.tickets = tickets;
@@ -8248,9 +8319,61 @@ class TicketChatComponent {
             this.ticketRef = ref;
             this.load(ref);
         }));
+        this.stopLive = this.tickets.connectLive((ref) => {
+            if (ref === this.ticketRef)
+                this.load(ref);
+        });
     }
     ngOnDestroy() {
+        this.stopLive?.();
         this.sub.unsubscribe();
+    }
+    get awaitingFeedback() {
+        return (this.ticket?.ticket_status || '').toLowerCase() === 'awaiting feedback';
+    }
+    get members() {
+        const raw = this.ticket?.user_information?.members;
+        return Array.isArray(raw) ? raw : [];
+    }
+    changeStatus(next) {
+        if (!this.ticket || !next || next === this.ticket.ticket_status)
+            return;
+        this.busy = true;
+        this.error = '';
+        this.tickets.setStatus(this.ticket.pk, next).subscribe({
+            next: (updated) => { this.ticket = updated; this.busy = false; },
+            error: (err) => {
+                this.busy = false;
+                this.error = err?.error?.detail || 'Could not change the status.';
+            },
+        });
+    }
+    addSubtask() {
+        if (!this.ticket || !this.subtaskTitle.trim())
+            return;
+        this.busy = true;
+        this.tickets.addSubtask(this.ticket.pk, this.subtaskTitle.trim()).subscribe({
+            next: (updated) => { this.ticket = updated; this.subtaskTitle = ''; this.busy = false; },
+            error: (err) => { this.busy = false; this.error = err?.error?.detail || 'Could not add that subtask.'; },
+        });
+    }
+    toggleSubtask(item) {
+        if (!this.ticket)
+            return;
+        this.busy = true;
+        this.tickets.setSubtaskDone(this.ticket.pk, item.id, !item.done).subscribe({
+            next: (updated) => { this.ticket = updated; this.busy = false; },
+            error: (err) => { this.busy = false; this.error = err?.error?.detail || 'Could not update that subtask.'; },
+        });
+    }
+    addMember() {
+        if (!this.ticket || !this.memberEmail.trim())
+            return;
+        this.busy = true;
+        this.tickets.addMember(this.ticket.pk, this.memberEmail.trim()).subscribe({
+            next: (updated) => { this.ticket = updated; this.memberEmail = ''; this.busy = false; },
+            error: (err) => { this.busy = false; this.error = err?.error?.detail || 'Could not add that person.'; },
+        });
     }
     back() {
         this.store.closeTicket();
@@ -8381,7 +8504,37 @@ class TicketChatComponent {
           {{ file.filename || 'File' }}
         </button>
 
-        <div class="section-title">Service comments</div>
+        <label class="section-title" for="ticket-status">Status</label>
+        <select id="ticket-status" [ngModel]="ticket.ticket_status" (ngModelChange)="changeStatus($event)" [disabled]="busy">
+          <option *ngFor="let status of statuses" [value]="status">{{ status }}</option>
+        </select>
+        <p class="hint" *ngIf="awaitingFeedback">
+          Awaiting feedback is with the person who logged this. Tick the steps if you are happy, or send it back to support.
+        </p>
+        <div class="row-actions" *ngIf="awaitingFeedback">
+          <button type="button" class="text-btn" (click)="changeStatus('In Progress')" [disabled]="busy">Send back to support</button>
+          <button type="button" class="text-btn" (click)="changeStatus('Closed')" [disabled]="busy">Close ticket</button>
+        </div>
+
+        <div class="section-title">Subtasks</div>
+        <label class="subtask" *ngFor="let item of ticket.subtasks">
+          <input type="checkbox" [checked]="!!item.done" (change)="toggleSubtask(item)" [disabled]="busy" />
+          <span [class.done]="item.done">{{ item.title }}</span>
+        </label>
+        <div class="composer-row">
+          <input class="grow" [(ngModel)]="subtaskTitle" placeholder="Add a subtask" [disabled]="busy" />
+          <button type="button" class="text-btn" (click)="addSubtask()" [disabled]="busy || !subtaskTitle.trim()">Add</button>
+        </div>
+
+        <div class="section-title">People</div>
+        <p class="empty" *ngIf="!members.length">Only the logger and assignee can see this so far.</p>
+        <p class="ticket-meta" *ngFor="let person of members">{{ person }}</p>
+        <div class="composer-row">
+          <input class="grow" [(ngModel)]="memberEmail" placeholder="Add someone by email" [disabled]="busy" />
+          <button type="button" class="text-btn" (click)="addMember()" [disabled]="busy || !memberEmail.trim()">Add</button>
+        </div>
+
+        <div class="section-title">Conversation</div>
         <p class="empty" *ngIf="!ticket.service_comments?.length">No comments yet.</p>
         <div class="comment" *ngFor="let msg of ticket.service_comments">
           <div class="comment-top">
@@ -8428,7 +8581,7 @@ class TicketChatComponent {
           <textarea
             [(ngModel)]="draft"
             rows="2"
-            placeholder="Comment on this ticket..."
+            placeholder="Message everyone on this ticket..."
             [disabled]="busy"
           ></textarea>
           <button type="button" class="send-btn" (click)="send()" [disabled]="busy || (!draft.trim() && !commentFiles.length)">
@@ -8438,7 +8591,7 @@ class TicketChatComponent {
         <p class="error" *ngIf="error && ticket">{{ error }}</p>
       </div>
     </div>
-  `, isInline: true, styles: [":host{display:block;height:100%}.ticket-chat{display:flex;flex-direction:column;height:100%;background:#041322;color:#f8fafc}.ticket-header,.composer-row,.comment-top,.section-title,.file-row{display:flex;align-items:center;gap:8px}.ticket-header{padding:8px 8px 0}.ticket-heading{display:flex;flex-direction:column;min-width:0}.ticket-ref{font-weight:700}.ticket-status,.ticket-meta,.empty,.comment-top span:last-child{color:#fff9;font-size:12px}.ticket-body{flex:1;overflow:auto;padding:8px 16px 16px}.ticket-comments,.comment p{margin:8px 0;white-space:pre-wrap;font-size:13px}.section-title{justify-content:space-between;margin-top:16px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}.text-btn,.file-row,.icon-btn,.send-btn,.pending button{border:0;background:transparent;color:#7dd3fc;cursor:pointer}.file-row{color:#e2e8f0;padding:4px 0}.comment{margin-top:10px;padding:8px 10px;border-radius:10px;background:#ffffff0f}.comment-image{display:block;max-width:100%;max-height:220px;margin-top:8px;border-radius:8px;cursor:pointer;object-fit:contain}.composer{border-top:1px solid rgba(255,255,255,.12);padding:10px 12px 14px}.composer-row textarea{flex:1;resize:none;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:#ffffff0d;color:#fff;padding:8px 10px;font:inherit}.send-btn,.icon-btn{color:#fff}.pending{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;font-size:12px}.pending span{background:#ffffff14;border-radius:999px;padding:3px 8px}.error{color:#fca5a5;font-size:12px;margin:8px 0 0}.empty{padding:12px 0}\n"], dependencies: [{ kind: "ngmodule", type: CommonModule }, { kind: "directive", type: i3.NgForOf, selector: "[ngFor][ngForOf]", inputs: ["ngForOf", "ngForTrackBy", "ngForTemplate"] }, { kind: "directive", type: i3.NgIf, selector: "[ngIf]", inputs: ["ngIf", "ngIfThen", "ngIfElse"] }, { kind: "pipe", type: i3.DatePipe, name: "date" }, { kind: "ngmodule", type: FormsModule }, { kind: "directive", type: i4.DefaultValueAccessor, selector: "input:not([type=checkbox])[formControlName],textarea[formControlName],input:not([type=checkbox])[formControl],textarea[formControl],input:not([type=checkbox])[ngModel],textarea[ngModel],[ngDefaultControl]" }, { kind: "directive", type: i4.NgControlStatus, selector: "[formControlName],[ngModel],[formControl]" }, { kind: "directive", type: i4.NgModel, selector: "[ngModel]:not([formControlName]):not([formControl])", inputs: ["name", "disabled", "ngModel", "ngModelOptions"], outputs: ["ngModelChange"], exportAs: ["ngModel"] }, { kind: "ngmodule", type: MatIconModule }, { kind: "component", type: i5.MatIcon, selector: "mat-icon", inputs: ["color", "inline", "svgIcon", "fontSet", "fontIcon"], exportAs: ["matIcon"] }, { kind: "ngmodule", type: MatButtonModule }, { kind: "component", type: i6.MatIconButton, selector: "button[mat-icon-button]", exportAs: ["matButton"] }] });
+  `, isInline: true, styles: [":host{display:block;height:100%}.ticket-chat{display:flex;flex-direction:column;height:100%;background:#041322;color:#f8fafc}.ticket-header,.composer-row,.comment-top,.section-title,.file-row{display:flex;align-items:center;gap:8px}.ticket-header{padding:8px 8px 0}.ticket-heading{display:flex;flex-direction:column;min-width:0}.ticket-ref{font-weight:700}.ticket-status,.ticket-meta,.empty,.comment-top span:last-child{color:#fff9;font-size:12px}.ticket-body{flex:1;overflow:auto;padding:8px 16px 16px}.ticket-comments,.comment p{margin:8px 0;white-space:pre-wrap;font-size:13px}.section-title{justify-content:space-between;margin-top:16px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}.text-btn,.file-row,.icon-btn,.send-btn,.pending button{border:0;background:transparent;color:#7dd3fc;cursor:pointer}.file-row{color:#e2e8f0;padding:4px 0}.comment{margin-top:10px;padding:8px 10px;border-radius:10px;background:#ffffff0f}.comment-image{display:block;max-width:100%;max-height:220px;margin-top:8px;border-radius:8px;cursor:pointer;object-fit:contain}.composer{border-top:1px solid rgba(255,255,255,.12);padding:10px 12px 14px}select,.grow{width:100%;box-sizing:border-box;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:#0d2540;color:#fff;padding:8px 10px}select option{color:#fff;background:#0d2540}.hint{font-size:12px;color:#fcd34d}.row-actions,.subtask{display:flex;gap:8px;align-items:center;margin:6px 0}.subtask .done{text-decoration:line-through;opacity:.7}.composer-row textarea{flex:1;resize:none;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:#ffffff0d;color:#fff;padding:8px 10px;font:inherit}.send-btn,.icon-btn{color:#fff}.pending{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;font-size:12px}.pending span{background:#ffffff14;border-radius:999px;padding:3px 8px}.error{color:#fca5a5;font-size:12px;margin:8px 0 0}.empty{padding:12px 0}\n"], dependencies: [{ kind: "ngmodule", type: CommonModule }, { kind: "directive", type: i3.NgForOf, selector: "[ngFor][ngForOf]", inputs: ["ngForOf", "ngForTrackBy", "ngForTemplate"] }, { kind: "directive", type: i3.NgIf, selector: "[ngIf]", inputs: ["ngIf", "ngIfThen", "ngIfElse"] }, { kind: "pipe", type: i3.DatePipe, name: "date" }, { kind: "ngmodule", type: FormsModule }, { kind: "directive", type: i4.NgSelectOption, selector: "option", inputs: ["ngValue", "value"] }, { kind: "directive", type: i4.ɵNgSelectMultipleOption, selector: "option", inputs: ["ngValue", "value"] }, { kind: "directive", type: i4.DefaultValueAccessor, selector: "input:not([type=checkbox])[formControlName],textarea[formControlName],input:not([type=checkbox])[formControl],textarea[formControl],input:not([type=checkbox])[ngModel],textarea[ngModel],[ngDefaultControl]" }, { kind: "directive", type: i4.SelectControlValueAccessor, selector: "select:not([multiple])[formControlName],select:not([multiple])[formControl],select:not([multiple])[ngModel]", inputs: ["compareWith"] }, { kind: "directive", type: i4.NgControlStatus, selector: "[formControlName],[ngModel],[formControl]" }, { kind: "directive", type: i4.NgModel, selector: "[ngModel]:not([formControlName]):not([formControl])", inputs: ["name", "disabled", "ngModel", "ngModelOptions"], outputs: ["ngModelChange"], exportAs: ["ngModel"] }, { kind: "ngmodule", type: MatIconModule }, { kind: "component", type: i5.MatIcon, selector: "mat-icon", inputs: ["color", "inline", "svgIcon", "fontSet", "fontIcon"], exportAs: ["matIcon"] }, { kind: "ngmodule", type: MatButtonModule }, { kind: "component", type: i6.MatIconButton, selector: "button[mat-icon-button]", exportAs: ["matButton"] }] });
 }
 i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketChatComponent, decorators: [{
             type: Component,
@@ -8477,7 +8630,37 @@ i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImpo
           {{ file.filename || 'File' }}
         </button>
 
-        <div class="section-title">Service comments</div>
+        <label class="section-title" for="ticket-status">Status</label>
+        <select id="ticket-status" [ngModel]="ticket.ticket_status" (ngModelChange)="changeStatus($event)" [disabled]="busy">
+          <option *ngFor="let status of statuses" [value]="status">{{ status }}</option>
+        </select>
+        <p class="hint" *ngIf="awaitingFeedback">
+          Awaiting feedback is with the person who logged this. Tick the steps if you are happy, or send it back to support.
+        </p>
+        <div class="row-actions" *ngIf="awaitingFeedback">
+          <button type="button" class="text-btn" (click)="changeStatus('In Progress')" [disabled]="busy">Send back to support</button>
+          <button type="button" class="text-btn" (click)="changeStatus('Closed')" [disabled]="busy">Close ticket</button>
+        </div>
+
+        <div class="section-title">Subtasks</div>
+        <label class="subtask" *ngFor="let item of ticket.subtasks">
+          <input type="checkbox" [checked]="!!item.done" (change)="toggleSubtask(item)" [disabled]="busy" />
+          <span [class.done]="item.done">{{ item.title }}</span>
+        </label>
+        <div class="composer-row">
+          <input class="grow" [(ngModel)]="subtaskTitle" placeholder="Add a subtask" [disabled]="busy" />
+          <button type="button" class="text-btn" (click)="addSubtask()" [disabled]="busy || !subtaskTitle.trim()">Add</button>
+        </div>
+
+        <div class="section-title">People</div>
+        <p class="empty" *ngIf="!members.length">Only the logger and assignee can see this so far.</p>
+        <p class="ticket-meta" *ngFor="let person of members">{{ person }}</p>
+        <div class="composer-row">
+          <input class="grow" [(ngModel)]="memberEmail" placeholder="Add someone by email" [disabled]="busy" />
+          <button type="button" class="text-btn" (click)="addMember()" [disabled]="busy || !memberEmail.trim()">Add</button>
+        </div>
+
+        <div class="section-title">Conversation</div>
         <p class="empty" *ngIf="!ticket.service_comments?.length">No comments yet.</p>
         <div class="comment" *ngFor="let msg of ticket.service_comments">
           <div class="comment-top">
@@ -8524,7 +8707,7 @@ i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImpo
           <textarea
             [(ngModel)]="draft"
             rows="2"
-            placeholder="Comment on this ticket..."
+            placeholder="Message everyone on this ticket..."
             [disabled]="busy"
           ></textarea>
           <button type="button" class="send-btn" (click)="send()" [disabled]="busy || (!draft.trim() && !commentFiles.length)">
@@ -8534,7 +8717,7 @@ i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImpo
         <p class="error" *ngIf="error && ticket">{{ error }}</p>
       </div>
     </div>
-  `, styles: [":host{display:block;height:100%}.ticket-chat{display:flex;flex-direction:column;height:100%;background:#041322;color:#f8fafc}.ticket-header,.composer-row,.comment-top,.section-title,.file-row{display:flex;align-items:center;gap:8px}.ticket-header{padding:8px 8px 0}.ticket-heading{display:flex;flex-direction:column;min-width:0}.ticket-ref{font-weight:700}.ticket-status,.ticket-meta,.empty,.comment-top span:last-child{color:#fff9;font-size:12px}.ticket-body{flex:1;overflow:auto;padding:8px 16px 16px}.ticket-comments,.comment p{margin:8px 0;white-space:pre-wrap;font-size:13px}.section-title{justify-content:space-between;margin-top:16px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}.text-btn,.file-row,.icon-btn,.send-btn,.pending button{border:0;background:transparent;color:#7dd3fc;cursor:pointer}.file-row{color:#e2e8f0;padding:4px 0}.comment{margin-top:10px;padding:8px 10px;border-radius:10px;background:#ffffff0f}.comment-image{display:block;max-width:100%;max-height:220px;margin-top:8px;border-radius:8px;cursor:pointer;object-fit:contain}.composer{border-top:1px solid rgba(255,255,255,.12);padding:10px 12px 14px}.composer-row textarea{flex:1;resize:none;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:#ffffff0d;color:#fff;padding:8px 10px;font:inherit}.send-btn,.icon-btn{color:#fff}.pending{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;font-size:12px}.pending span{background:#ffffff14;border-radius:999px;padding:3px 8px}.error{color:#fca5a5;font-size:12px;margin:8px 0 0}.empty{padding:12px 0}\n"] }]
+  `, styles: [":host{display:block;height:100%}.ticket-chat{display:flex;flex-direction:column;height:100%;background:#041322;color:#f8fafc}.ticket-header,.composer-row,.comment-top,.section-title,.file-row{display:flex;align-items:center;gap:8px}.ticket-header{padding:8px 8px 0}.ticket-heading{display:flex;flex-direction:column;min-width:0}.ticket-ref{font-weight:700}.ticket-status,.ticket-meta,.empty,.comment-top span:last-child{color:#fff9;font-size:12px}.ticket-body{flex:1;overflow:auto;padding:8px 16px 16px}.ticket-comments,.comment p{margin:8px 0;white-space:pre-wrap;font-size:13px}.section-title{justify-content:space-between;margin-top:16px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}.text-btn,.file-row,.icon-btn,.send-btn,.pending button{border:0;background:transparent;color:#7dd3fc;cursor:pointer}.file-row{color:#e2e8f0;padding:4px 0}.comment{margin-top:10px;padding:8px 10px;border-radius:10px;background:#ffffff0f}.comment-image{display:block;max-width:100%;max-height:220px;margin-top:8px;border-radius:8px;cursor:pointer;object-fit:contain}.composer{border-top:1px solid rgba(255,255,255,.12);padding:10px 12px 14px}select,.grow{width:100%;box-sizing:border-box;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:#0d2540;color:#fff;padding:8px 10px}select option{color:#fff;background:#0d2540}.hint{font-size:12px;color:#fcd34d}.row-actions,.subtask{display:flex;gap:8px;align-items:center;margin:6px 0}.subtask .done{text-decoration:line-through;opacity:.7}.composer-row textarea{flex:1;resize:none;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:#ffffff0d;color:#fff;padding:8px 10px;font:inherit}.send-btn,.icon-btn{color:#fff}.pending{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;font-size:12px}.pending span{background:#ffffff14;border-radius:999px;padding:3px 8px}.error{color:#fca5a5;font-size:12px;margin:8px 0 0}.empty{padding:12px 0}\n"] }]
         }], ctorParameters: () => [{ type: MessagingStoreService }, { type: TicketLinkService }] });
 
 class ChatPanelComponent {

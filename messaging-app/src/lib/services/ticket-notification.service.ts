@@ -6,6 +6,7 @@ import { MESSAGING_CONFIG, MessagingConfig } from '../messaging.config';
 import { AuthService } from './auth.service';
 import { MessagingWebSocketService } from './messaging-websocket.service';
 import { TicketNotificationItem } from '../models/ticket-notification.model';
+import { TicketLinkService } from './ticket-link.service';
 
 @Injectable({ providedIn: 'root' })
 export class TicketNotificationService implements OnDestroy {
@@ -14,6 +15,7 @@ export class TicketNotificationService implements OnDestroy {
   private wsSub: Subscription | null = null;
   private wsStatusSub: Subscription | null = null;
   private listening = false;
+  private stopLive: (() => void) | null = null;
 
   readonly tickets = this.tickets$.asObservable();
   readonly unseenCount = this.unseenCount$.asObservable();
@@ -22,6 +24,7 @@ export class TicketNotificationService implements OnDestroy {
     private http: HttpClient,
     private auth: AuthService,
     private ws: MessagingWebSocketService,
+    private ticketLink: TicketLinkService,
     @Inject(MESSAGING_CONFIG) private config: MessagingConfig
   ) {}
 
@@ -59,6 +62,7 @@ export class TicketNotificationService implements OnDestroy {
     this.wsStatusSub = this.ws.status$
       .pipe(filter((status) => status === 'authenticated'))
       .subscribe(() => this.refresh());
+    this.stopLive = this.ticketLink.connectLive(() => this.loadTickets());
   }
 
   stopListening(): void {
@@ -66,6 +70,8 @@ export class TicketNotificationService implements OnDestroy {
     this.wsSub = null;
     this.wsStatusSub?.unsubscribe();
     this.wsStatusSub = null;
+    this.stopLive?.();
+    this.stopLive = null;
     this.listening = false;
   }
 
@@ -144,7 +150,7 @@ export class TicketNotificationService implements OnDestroy {
 
   private fetchTickets(email: string): Observable<TicketNotificationItem[]> {
     return this.http
-      .get<TicketNotificationItem[]>(`${this.apiBase()}/notifications/my-tickets/${encodeURIComponent(email)}`, {
+      .get<TicketNotificationItem[]>(`${this.apiBase()}/notifications/ticket-work/${encodeURIComponent(email)}`, {
         headers: this.sessionHeaders(),
       })
       .pipe(

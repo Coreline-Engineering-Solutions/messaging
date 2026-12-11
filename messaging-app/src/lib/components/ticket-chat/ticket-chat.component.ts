@@ -5,7 +5,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { Subscription, switchMap } from 'rxjs';
 import { MessagingStoreService } from '../../services/messaging-store.service';
-import { LinkedTicket, TicketLinkService } from '../../services/ticket-link.service';
+import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/ticket-link.service';
 
 /**
  * Ticket opened from the webview chat. The same person can read it,
@@ -50,7 +50,37 @@ import { LinkedTicket, TicketLinkService } from '../../services/ticket-link.serv
           {{ file.filename || 'File' }}
         </button>
 
-        <div class="section-title">Service comments</div>
+        <label class="section-title" for="ticket-status">Status</label>
+        <select id="ticket-status" [ngModel]="ticket.ticket_status" (ngModelChange)="changeStatus($event)" [disabled]="busy">
+          <option *ngFor="let status of statuses" [value]="status">{{ status }}</option>
+        </select>
+        <p class="hint" *ngIf="awaitingFeedback">
+          Awaiting feedback is with the person who logged this. Tick the steps if you are happy, or send it back to support.
+        </p>
+        <div class="row-actions" *ngIf="awaitingFeedback">
+          <button type="button" class="text-btn" (click)="changeStatus('In Progress')" [disabled]="busy">Send back to support</button>
+          <button type="button" class="text-btn" (click)="changeStatus('Closed')" [disabled]="busy">Close ticket</button>
+        </div>
+
+        <div class="section-title">Subtasks</div>
+        <label class="subtask" *ngFor="let item of ticket.subtasks">
+          <input type="checkbox" [checked]="!!item.done" (change)="toggleSubtask(item)" [disabled]="busy" />
+          <span [class.done]="item.done">{{ item.title }}</span>
+        </label>
+        <div class="composer-row">
+          <input class="grow" [(ngModel)]="subtaskTitle" placeholder="Add a subtask" [disabled]="busy" />
+          <button type="button" class="text-btn" (click)="addSubtask()" [disabled]="busy || !subtaskTitle.trim()">Add</button>
+        </div>
+
+        <div class="section-title">People</div>
+        <p class="empty" *ngIf="!members.length">Only the logger and assignee can see this so far.</p>
+        <p class="ticket-meta" *ngFor="let person of members">{{ person }}</p>
+        <div class="composer-row">
+          <input class="grow" [(ngModel)]="memberEmail" placeholder="Add someone by email" [disabled]="busy" />
+          <button type="button" class="text-btn" (click)="addMember()" [disabled]="busy || !memberEmail.trim()">Add</button>
+        </div>
+
+        <div class="section-title">Conversation</div>
         <p class="empty" *ngIf="!ticket.service_comments?.length">No comments yet.</p>
         <div class="comment" *ngFor="let msg of ticket.service_comments">
           <div class="comment-top">
@@ -97,7 +127,7 @@ import { LinkedTicket, TicketLinkService } from '../../services/ticket-link.serv
           <textarea
             [(ngModel)]="draft"
             rows="2"
-            placeholder="Comment on this ticket..."
+            placeholder="Message everyone on this ticket..."
             [disabled]="busy"
           ></textarea>
           <button type="button" class="send-btn" (click)="send()" [disabled]="busy || (!draft.trim() && !commentFiles.length)">
@@ -139,6 +169,19 @@ import { LinkedTicket, TicketLinkService } from '../../services/ticket-link.serv
     .comment { margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,0.06); }
     .comment-image { display: block; max-width: 100%; max-height: 220px; margin-top: 8px; border-radius: 8px; cursor: pointer; object-fit: contain; }
     .composer { border-top: 1px solid rgba(255,255,255,0.12); padding: 10px 12px 14px; }
+    select, .grow {
+      width: 100%;
+      box-sizing: border-box;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.18);
+      background: #0d2540;
+      color: #fff;
+      padding: 8px 10px;
+    }
+    select option { color: #fff; background: #0d2540; }
+    .hint { font-size: 12px; color: #fcd34d; }
+    .row-actions, .subtask { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+    .subtask .done { text-decoration: line-through; opacity: 0.7; }
     .composer-row textarea {
       flex: 1;
       resize: none;
@@ -164,8 +207,12 @@ export class TicketChatComponent implements OnInit, OnDestroy {
   error = '';
   draft = '';
   commentFiles: File[] = [];
+  subtaskTitle = '';
+  memberEmail = '';
+  readonly statuses = ['Open', 'In Progress', 'Awaiting Feedback', 'Reopened', 'Closed'];
   private previews = new Map<string, string>();
   private sub = new Subscription();
+  private stopLive: (() => void) | null = null;
 
   constructor(
     private store: MessagingStoreService,
@@ -178,10 +225,63 @@ export class TicketChatComponent implements OnInit, OnDestroy {
       this.ticketRef = ref;
       this.load(ref);
     }));
+    this.stopLive = this.tickets.connectLive((ref) => {
+      if (ref === this.ticketRef) this.load(ref);
+    });
   }
 
   ngOnDestroy(): void {
+    this.stopLive?.();
     this.sub.unsubscribe();
+  }
+
+  get awaitingFeedback(): boolean {
+    return (this.ticket?.ticket_status || '').toLowerCase() === 'awaiting feedback';
+  }
+
+  get members(): string[] {
+    const raw = this.ticket?.user_information?.members;
+    return Array.isArray(raw) ? raw : [];
+  }
+
+  changeStatus(next: string): void {
+    if (!this.ticket || !next || next === this.ticket.ticket_status) return;
+    this.busy = true;
+    this.error = '';
+    this.tickets.setStatus(this.ticket.pk, next).subscribe({
+      next: (updated) => { this.ticket = updated; this.busy = false; },
+      error: (err) => {
+        this.busy = false;
+        this.error = err?.error?.detail || 'Could not change the status.';
+      },
+    });
+  }
+
+  addSubtask(): void {
+    if (!this.ticket || !this.subtaskTitle.trim()) return;
+    this.busy = true;
+    this.tickets.addSubtask(this.ticket.pk, this.subtaskTitle.trim()).subscribe({
+      next: (updated) => { this.ticket = updated; this.subtaskTitle = ''; this.busy = false; },
+      error: (err) => { this.busy = false; this.error = err?.error?.detail || 'Could not add that subtask.'; },
+    });
+  }
+
+  toggleSubtask(item: TicketSubtask): void {
+    if (!this.ticket) return;
+    this.busy = true;
+    this.tickets.setSubtaskDone(this.ticket.pk, item.id, !item.done).subscribe({
+      next: (updated) => { this.ticket = updated; this.busy = false; },
+      error: (err) => { this.busy = false; this.error = err?.error?.detail || 'Could not update that subtask.'; },
+    });
+  }
+
+  addMember(): void {
+    if (!this.ticket || !this.memberEmail.trim()) return;
+    this.busy = true;
+    this.tickets.addMember(this.ticket.pk, this.memberEmail.trim()).subscribe({
+      next: (updated) => { this.ticket = updated; this.memberEmail = ''; this.busy = false; },
+      error: (err) => { this.busy = false; this.error = err?.error?.detail || 'Could not add that person.'; },
+    });
   }
 
   back(): void {

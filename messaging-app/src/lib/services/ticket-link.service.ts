@@ -30,8 +30,16 @@ export interface LinkedTicket {
   priority_level?: string;
   person_responsible?: string;
   user_requested?: string;
+  user_information?: { members?: string[] } | null;
   service_comments?: TicketComment[];
   attachments?: TicketFile[] | null;
+  subtasks?: TicketSubtask[] | null;
+}
+
+export interface TicketSubtask {
+  id: string;
+  title: string;
+  done?: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -129,6 +137,66 @@ export class TicketLinkService {
           .catch(() => undefined);
       },
     });
+  }
+
+  setStatus(pk: number, ticketStatus: string): Observable<LinkedTicket> {
+    return this.http.patch<LinkedTicket>(`${this.base()}/tickets/${pk}`, {
+      ticket_status: ticketStatus,
+    }, { headers: this.headers() });
+  }
+
+  addSubtask(pk: number, title: string): Observable<LinkedTicket> {
+    return this.http.post<LinkedTicket>(`${this.base()}/tickets/${pk}/subtasks`, {
+      title,
+      priority: 'Med',
+    }, { headers: this.headers() });
+  }
+
+  setSubtaskDone(pk: number, subtaskId: string, done: boolean): Observable<LinkedTicket> {
+    return this.http.patch<LinkedTicket>(`${this.base()}/tickets/${pk}/subtasks/${encodeURIComponent(subtaskId)}`, {
+      done,
+    }, { headers: this.headers() });
+  }
+
+  addMember(pk: number, email: string): Observable<LinkedTicket> {
+    return this.http.post<LinkedTicket>(`${this.base()}/tickets/${pk}/members`, { email }, { headers: this.headers() });
+  }
+
+  connectLive(onTicket: (ticketRef: string) => void): () => void {
+    const httpBase = this.base();
+    const gid = this.auth.sessionGid;
+    if (!httpBase || !gid || typeof WebSocket === 'undefined') return () => undefined;
+    const url = httpBase.replace(/^http/i, 'ws') + '/tickets/ws';
+    let socket: WebSocket | null = null;
+    let stopped = false;
+    let ping: ReturnType<typeof setInterval> | null = null;
+    const open = () => {
+      if (stopped) return;
+      socket = new WebSocket(url);
+      socket.onopen = () => {
+        socket?.send(JSON.stringify({ type: 'auth', session_gid: gid }));
+        ping = setInterval(() => socket?.send(JSON.stringify({ type: 'ping' })), 25000);
+      };
+      socket.onmessage = (event) => {
+        try {
+          const body = JSON.parse(event.data);
+          const ref = body?.data?.ticket_ref;
+          if ((body?.type === 'ticket_updated' || body?.type === 'service_comment') && ref) {
+            onTicket(String(ref));
+          }
+        } catch { /* ignore */ }
+      };
+      socket.onclose = () => {
+        if (ping) clearInterval(ping);
+        if (!stopped) setTimeout(open, 2000);
+      };
+    };
+    open();
+    return () => {
+      stopped = true;
+      if (ping) clearInterval(ping);
+      socket?.close();
+    };
   }
 
   uploadFiles(files: File[]): Observable<{ file_id: string; filename: string }[]> {

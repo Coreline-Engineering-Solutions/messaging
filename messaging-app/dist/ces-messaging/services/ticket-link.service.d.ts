@@ -26,8 +26,17 @@ export interface LinkedTicket {
     priority_level?: string;
     person_responsible?: string;
     user_requested?: string;
+    user_information?: {
+        members?: string[];
+    } | null;
     service_comments?: TicketComment[];
     attachments?: TicketFile[] | null;
+    subtasks?: TicketSubtask[] | null;
+}
+export interface TicketSubtask {
+    id: string;
+    title: string;
+    done?: boolean;
 }
 export declare class TicketLinkService {
     private http;
@@ -50,6 +59,11 @@ export declare class TicketLinkService {
     }[]): Observable<LinkedTicket>;
     fileDataUrl(fileId: string): Observable<string>;
     downloadFile(fileId: string, filename?: string): void;
+    setStatus(pk: number, ticketStatus: string): Observable<LinkedTicket>;
+    addSubtask(pk: number, title: string): Observable<LinkedTicket>;
+    setSubtaskDone(pk: number, subtaskId: string, done: boolean): Observable<LinkedTicket>;
+    addMember(pk: number, email: string): Observable<LinkedTicket>;
+    connectLive(onTicket: (ticketRef: string) => void): () => void;
     uploadFiles(files: File[]): Observable<{
         file_id: string;
         filename: string;
