@@ -4,13 +4,14 @@ import { FormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 import { TicketLoggerService } from '../../services/ticket-logger.service';
 import { TicketDomainOption, detailsForType } from '../../utils/ticket-form-options';
+import { dragHasFiles, filesFromClipboard } from '../../utils/clipboard-files';
 
 @Component({
   selector: 'app-ticket-logger',
   standalone: true,
   imports: [CommonModule, FormsModule, MatIconModule],
   template: `
-    <form class="ticket-log" (ngSubmit)="submit()" *ngIf="!createdRef">
+    <form class="ticket-log" (ngSubmit)="submit()" (paste)="onFormPaste($event)" *ngIf="!createdRef">
       <p class="ticket-log-error" *ngIf="loadError">{{ loadError }}</p>
 
       <label class="ticket-log-label" for="ticket-log-type">
@@ -91,11 +92,23 @@ import { TicketDomainOption, detailsForType } from '../../utils/ticket-form-opti
       </div>
 
       <label class="ticket-log-label">Attachments</label>
-      <div class="ticket-log-upload" (click)="fileInput.click()">
+      <div
+        class="ticket-log-upload"
+        [class.ticket-log-upload--hover]="dropHover"
+        (click)="fileInput.click()"
+        (dragover)="onDragOver($event)"
+        (dragleave)="onDragLeave($event)"
+        (drop)="onDrop($event)"
+      >
         <div class="ticket-log-upload-icon" aria-hidden="true">↑</div>
-        <div class="ticket-log-upload-text">Click to upload files or screenshots</div>
+        <div class="ticket-log-upload-text">Click, paste, or drop files and screenshots</div>
         <div class="ticket-log-files" *ngIf="selectedFiles.length">
-          <div class="ticket-log-file" *ngFor="let file of selectedFiles">{{ file.name }}</div>
+          <div class="ticket-log-file" *ngFor="let file of selectedFiles; let i = index">
+            <span class="ticket-log-file-name">{{ file.name }}</span>
+            <button type="button" class="ticket-log-file-remove" (click)="removeFile(i, $event)" title="Remove file" [disabled]="submitting">
+              <mat-icon>close</mat-icon>
+            </button>
+          </div>
         </div>
       </div>
       <input #fileInput type="file" multiple hidden (change)="onFileSelect($event)" [disabled]="submitting || loading" />
@@ -180,6 +193,12 @@ import { TicketDomainOption, detailsForType } from '../../utils/ticket-form-opti
       text-align: center;
       cursor: pointer;
       background: rgba(0, 0, 0, 0.15);
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .ticket-log-upload--hover {
+      border-color: rgba(127, 180, 255, 0.65);
+      background: rgba(26, 95, 168, 0.22);
     }
 
     .ticket-log-upload-icon {
@@ -201,14 +220,41 @@ import { TicketDomainOption, detailsForType } from '../../utils/ticket-form-opti
     }
 
     .ticket-log-file {
+      display: flex;
+      align-items: center;
+      gap: 6px;
       background: rgba(37, 99, 235, 0.12);
       border: 1px solid rgba(37, 99, 235, 0.25);
       border-radius: 6px;
-      padding: 6px 10px;
+      padding: 6px 8px 6px 10px;
       font-size: 11px;
       color: rgba(255, 255, 255, 0.8);
       text-align: left;
+    }
+
+    .ticket-log-file-name {
+      flex: 1;
+      min-width: 0;
       word-break: break-word;
+    }
+
+    .ticket-log-file-remove {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.7);
+      padding: 2px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    .ticket-log-file-remove mat-icon {
+      font-size: 14px;
+      width: 14px;
+      height: 14px;
     }
 
     .ticket-log-subtasks {
@@ -329,6 +375,7 @@ export class TicketLoggerComponent implements OnInit {
   tool = '';
   comments = '';
   selectedFiles: File[] = [];
+  dropHover = false;
   subtaskDrafts: Array<{ title: string; priority: 'Low' | 'Med' | 'High' }> = [];
 
   constructor(private logger: TicketLoggerService) {}
@@ -365,9 +412,51 @@ export class TicketLoggerComponent implements OnInit {
 
   onFileSelect(event: Event): void {
     const input = event.target as HTMLInputElement;
-    if (input.files && input.files.length > 0) {
-      this.selectedFiles = Array.from(input.files);
+    if (input.files?.length) {
+      this.addFiles(Array.from(input.files));
+      input.value = '';
     }
+  }
+
+  onFormPaste(event: ClipboardEvent): void {
+    if (this.submitting || this.loading) return;
+    const files = filesFromClipboard(event);
+    if (!files.length) return;
+    event.preventDefault();
+    this.addFiles(files);
+  }
+
+  onDragOver(event: DragEvent): void {
+    if (this.submitting || this.loading || !dragHasFiles(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    this.dropHover = true;
+  }
+
+  onDragLeave(event: DragEvent): void {
+    const next = event.relatedTarget as Node | null;
+    const zone = event.currentTarget as HTMLElement;
+    if (next && zone.contains(next)) return;
+    this.dropHover = false;
+  }
+
+  onDrop(event: DragEvent): void {
+    if (!dragHasFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.dropHover = false;
+    if (this.submitting || this.loading) return;
+    this.addFiles(Array.from(event.dataTransfer?.files || []));
+  }
+
+  removeFile(index: number, event: Event): void {
+    event.stopPropagation();
+    this.selectedFiles.splice(index, 1);
+  }
+
+  private addFiles(files: File[]): void {
+    if (!files.length) return;
+    this.selectedFiles = [...this.selectedFiles, ...files];
   }
 
   addSubtask(): void {
@@ -444,6 +533,7 @@ export class TicketLoggerComponent implements OnInit {
     this.tool = '';
     this.comments = '';
     this.selectedFiles = [];
+    this.dropHover = false;
     this.subtaskDrafts = [];
     this.formError = '';
   }
