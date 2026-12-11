@@ -19,6 +19,7 @@ export declare class TicketLoggerComponent implements OnInit {
     typeDetail: string;
     department: string;
     tool: string;
+    title: string;
     comments: string;
     selectedFiles: File[];
     dropHover: boolean;

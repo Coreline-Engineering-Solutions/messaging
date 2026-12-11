@@ -7,6 +7,9 @@ export interface TicketNotificationItem {
   ticket_status: string;
   person_responsible?: string;
   priority_level?: string;
+  title?: string | null;
   created_at?: string;
   is_seen: boolean;
+  is_submitted?: boolean;
+  is_assigned?: boolean;
 }

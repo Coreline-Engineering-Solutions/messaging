@@ -18,6 +18,7 @@ export declare class TicketChatComponent implements OnInit, OnDestroy {
     busy: boolean;
     error: string;
     draft: string;
+    titleDraft: string;
     commentFiles: File[];
     subtaskTitle: string;
     peopleQuery: string;
@@ -35,7 +36,10 @@ export declare class TicketChatComponent implements OnInit, OnDestroy {
     ngOnInit(): void;
     ngOnDestroy(): void;
     get awaitingFeedback(): boolean;
+    get ticketHeading(): string;
+    get titleChanged(): boolean;
     get members(): string[];
+    saveTitle(): void;
     changeStatus(next: string): void;
     addSubtask(): void;
     toggleSubtask(item: TicketSubtask): void;
@@ -67,6 +71,7 @@ export declare class TicketChatComponent implements OnInit, OnDestroy {
     download(fileId: string, filename?: string): void;
     private loadImagePreviews;
     private load;
+    private loadMemberCandidates;
     static ɵfac: i0.ɵɵFactoryDeclaration<TicketChatComponent, never>;
     static ɵcmp: i0.ɵɵComponentDeclaration<TicketChatComponent, "app-ticket-chat", never, {}, { "lightboxOpen": "lightboxOpen"; }, never, never, true, never>;
 }

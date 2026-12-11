@@ -57,15 +57,44 @@ type TicketSection = 'available' | 'log';
           <app-ticket-logger *ngIf="ticketSection === 'log'" (logged)="onTicketLogged()"></app-ticket-logger>
 
           <ng-container *ngIf="ticketSection === 'available'">
+          <div class="ticket-filters">
+            <div class="ticket-search">
+              <mat-icon>search</mat-icon>
+              <input
+                type="text"
+                [(ngModel)]="ticketSearch"
+                placeholder="Search ticket number..."
+              />
+            </div>
+            <div class="ticket-filter-row">
+              <select [(ngModel)]="ticketStatusFilter" aria-label="Filter by status">
+                <option value="">All statuses</option>
+                <option *ngFor="let status of ticketStatusOptions" [value]="status">{{ status }}</option>
+              </select>
+              <select [(ngModel)]="ticketPriorityFilter" aria-label="Filter by priority">
+                <option value="">All priorities</option>
+                <option *ngFor="let priority of ticketPriorityOptions" [value]="priority">{{ priority }}</option>
+              </select>
+              <select [(ngModel)]="ticketDateSort" aria-label="Sort by date requested">
+                <option value="newest">Newest requested</option>
+                <option value="oldest">Oldest requested</option>
+              </select>
+            </div>
+          </div>
           <div
             *ngFor="let ticket of orderedTickets"
             class="ticket-item"
             [class.unseen]="!ticket.is_seen"
           >
             <div class="ticket-item-header">
-              <span class="ticket-ref">{{ ticket.ticket_ref }}</span>
+              <span class="ticket-ref">{{ ticketLabel(ticket) }}</span>
               <span class="ticket-new" *ngIf="!ticket.is_seen">New</span>
               <span class="ticket-status" [attr.data-status]="ticket.ticket_status">{{ ticket.ticket_status }}</span>
+            </div>
+            <div class="ticket-role-row">
+              <span class="ticket-role" *ngIf="ticket.is_assigned" data-role="assigned">Assigned to you</span>
+              <span class="ticket-role" *ngIf="ticket.is_submitted" data-role="submitted">You submitted</span>
+              <span class="ticket-priority" *ngIf="ticket.priority_level">{{ ticket.priority_level }}</span>
             </div>
             <div class="ticket-item-body">
               <p class="ticket-type">{{ ticket.type }}<ng-container *ngIf="ticket.type_detail"> — {{ ticket.type_detail }}</ng-container></p>
@@ -76,10 +105,6 @@ type TicketSection = 'available' | 'log';
               <button type="button" class="ticket-action-btn ticket-action-btn--primary" (click)="openTicket(ticket, $event)">
                 <mat-icon>forum</mat-icon>
                 Open in chat
-              </button>
-              <button type="button" class="ticket-action-btn" (click)="goToTicketingDashboard(); $event.stopPropagation()">
-                <mat-icon>open_in_new</mat-icon>
-                Take me there
               </button>
               <button
                 type="button"
@@ -480,6 +505,58 @@ WHERE status = 'Open';</code></pre>
       color: #fff;
     }
 
+    .ticket-filters {
+      margin: 4px 12px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .ticket-search {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      border-radius: 8px;
+      padding: 6px 10px;
+    }
+
+    .ticket-search mat-icon {
+      font-size: 16px;
+      width: 16px;
+      height: 16px;
+      color: rgba(255, 255, 255, 0.55);
+    }
+
+    .ticket-search input {
+      flex: 1;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      color: #fff;
+      font-size: 12px;
+    }
+
+    .ticket-filter-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .ticket-filter-row select {
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: rgba(255, 255, 255, 0.9);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 11px;
+    }
+
+    .ticket-filter-row select:last-child {
+      grid-column: 1 / -1;
+    }
+
     .ticket-item {
       position: relative;
       margin: 8px 12px;
@@ -487,6 +564,37 @@ WHERE status = 'Open';</code></pre>
       border-radius: 10px;
       border: 1px solid rgba(255, 255, 255, 0.12);
       background: rgba(255, 255, 255, 0.04);
+    }
+
+    .ticket-role-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-bottom: 6px;
+    }
+
+    .ticket-role,
+    .ticket-priority {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      border-radius: 999px;
+      padding: 2px 7px;
+    }
+
+    .ticket-role[data-role='assigned'] {
+      background: rgba(56, 189, 248, 0.22);
+      color: #bae6fd;
+    }
+
+    .ticket-role[data-role='submitted'] {
+      background: rgba(52, 211, 153, 0.22);
+      color: #bbf7d0;
+    }
+
+    .ticket-priority {
+      background: rgba(251, 191, 36, 0.18);
+      color: #fde68a;
     }
 
     .ticket-item.unseen {
@@ -1060,6 +1168,10 @@ export class InboxListComponent implements OnInit, OnDestroy {
   myTickets: TicketNotificationItem[] = [];
   ticketUnseenCount = 0;
   ticketSection: TicketSection = 'available';
+  ticketSearch = '';
+  ticketStatusFilter = '';
+  ticketPriorityFilter = '';
+  ticketDateSort: 'newest' | 'oldest' = 'newest';
   searchQuery = '';
   activeTab: InboxTab = 'all';
   notificationVolume = 0.35;
@@ -1153,14 +1265,48 @@ export class InboxListComponent implements OnInit, OnDestroy {
     });
   }
 
+  get ticketStatusOptions(): string[] {
+    return [...new Set(
+      this.myTickets
+        .map((ticket) => (ticket.ticket_status || '').trim())
+        .filter(Boolean),
+    )].sort((a, b) => a.localeCompare(b));
+  }
+
+  get ticketPriorityOptions(): string[] {
+    return [...new Set(
+      this.myTickets
+        .map((ticket) => (ticket.priority_level || '').trim())
+        .filter(Boolean),
+    )].sort((a, b) => a.localeCompare(b));
+  }
+
   get orderedTickets(): TicketNotificationItem[] {
-    return [...this.myTickets]
-      .filter((ticket) => (ticket.ticket_status || '').trim().toLowerCase() !== 'closed')
-      .sort((a, b) => {
+    const query = this.ticketSearch.trim().toLowerCase();
+    const status = this.ticketStatusFilter.trim().toLowerCase();
+    const priority = this.ticketPriorityFilter.trim().toLowerCase();
+    const rows = this.myTickets.filter((ticket) => {
+      if ((ticket.ticket_status || '').trim().toLowerCase() === 'closed') return false;
+      if (status && (ticket.ticket_status || '').trim().toLowerCase() !== status) return false;
+      if (priority && (ticket.priority_level || '').trim().toLowerCase() !== priority) return false;
+      if (!query) return true;
+      const ref = (ticket.ticket_ref || '').toLowerCase();
+      const title = (ticket.title || '').toLowerCase();
+      return ref.includes(query) || title.includes(query) || this.ticketLabel(ticket).toLowerCase().includes(query);
+    });
+    return rows.sort((a, b) => {
       const unread = Number(!b.is_seen) - Number(!a.is_seen);
       if (unread) return unread;
-      return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
+      const aTime = new Date(a.created_at || 0).getTime();
+      const bTime = new Date(b.created_at || 0).getTime();
+      return this.ticketDateSort === 'oldest' ? aTime - bTime : bTime - aTime;
     });
+  }
+
+  ticketLabel(ticket: TicketNotificationItem): string {
+    const ref = (ticket.ticket_ref || '').trim();
+    const title = (ticket.title || '').trim();
+    return title ? `${ref} ${title}` : ref;
   }
 
   get messageUnreadCount(): number {
@@ -1178,7 +1324,7 @@ export class InboxListComponent implements OnInit, OnDestroy {
   get showEmptyState(): boolean {
     if (this.activeTab === 'settings') return false;
     if (this.activeTab === 'tickets') {
-      return this.ticketSection === 'available' && this.myTickets.length === 0;
+      return this.ticketSection === 'available' && this.orderedTickets.length === 0;
     }
     if (this.activeTab === 'projects') return this.projectContainers.length === 0;
     return this.filteredInbox.length === 0;
@@ -1196,7 +1342,12 @@ export class InboxListComponent implements OnInit, OnDestroy {
     if (this.activeTab === 'direct') return 'No chats yet';
     if (this.activeTab === 'groups') return 'No groups yet';
     if (this.activeTab === 'projects') return 'No project chats yet';
-    if (this.activeTab === 'tickets') return 'No tickets assigned to you';
+    if (this.activeTab === 'tickets') {
+      if (this.ticketSearch.trim() || this.ticketStatusFilter || this.ticketPriorityFilter) {
+        return 'No tickets match these filters';
+      }
+      return 'No tickets assigned to you or submitted by you';
+    }
     return 'No conversations yet';
   }
 
@@ -1280,10 +1431,6 @@ export class InboxListComponent implements OnInit, OnDestroy {
     event.stopPropagation();
     this.markTicketRead(ticket);
     this.store.openTicket(ticket.ticket_ref);
-  }
-
-  goToTicketingDashboard(): void {
-    this.ticketNotifications.navigateToDashboard();
   }
 
   formatTicketDate(value: string): string {

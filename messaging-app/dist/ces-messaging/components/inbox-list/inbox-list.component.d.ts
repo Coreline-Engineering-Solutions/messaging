@@ -13,6 +13,10 @@ export declare class InboxListComponent implements OnInit, OnDestroy {
     myTickets: TicketNotificationItem[];
     ticketUnseenCount: number;
     ticketSection: TicketSection;
+    ticketSearch: string;
+    ticketStatusFilter: string;
+    ticketPriorityFilter: string;
+    ticketDateSort: 'newest' | 'oldest';
     searchQuery: string;
     activeTab: InboxTab;
     notificationVolume: number;
@@ -35,7 +39,10 @@ export declare class InboxListComponent implements OnInit, OnDestroy {
     ngOnDestroy(): void;
     get filteredInbox(): InboxItem[];
     get projectContainers(): InboxItem[];
+    get ticketStatusOptions(): string[];
+    get ticketPriorityOptions(): string[];
     get orderedTickets(): TicketNotificationItem[];
+    ticketLabel(ticket: TicketNotificationItem): string;
     get messageUnreadCount(): number;
     private byFreshness;
     get showEmptyState(): boolean;
@@ -53,7 +60,6 @@ export declare class InboxListComponent implements OnInit, OnDestroy {
     markTicketRead(ticket: TicketNotificationItem): void;
     /** Open this ticket in the chat so it can be commented on and given files. */
     openTicket(ticket: TicketNotificationItem, event: Event): void;
-    goToTicketingDashboard(): void;
     formatTicketDate(value: string): string;
     toggleNotificationsMuted(): void;
     onNotificationVolumeChange(value: number | string): void;

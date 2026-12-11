@@ -33,7 +33,7 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
           <mat-icon>arrow_back</mat-icon>
         </button>
         <div class="ticket-heading">
-          <span class="ticket-ref">{{ ticketRef || 'Ticket' }}</span>
+          <span class="ticket-ref">{{ ticketHeading }}</span>
           <span class="ticket-status" *ngIf="ticket">{{ ticket.ticket_status }}</span>
         </div>
       </div>
@@ -45,6 +45,23 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
       </div>
 
       <div class="ticket-body" *ngIf="pane === 'details'">
+        <label class="section-title" for="ticket-title">Title</label>
+        <div class="title-row">
+          <input
+            id="ticket-title"
+            class="grow"
+            [(ngModel)]="titleDraft"
+            maxlength="200"
+            placeholder="Short title, e.g. fix login button"
+            [disabled]="busy"
+          />
+          <button
+            type="button"
+            class="text-btn"
+            (click)="saveTitle()"
+            [disabled]="busy || !titleChanged"
+          >Save</button>
+        </div>
         <p class="ticket-meta">
           {{ ticket.type }}<ng-container *ngIf="ticket.type_detail && ticket.type_detail !== 'N/A'"> — {{ ticket.type_detail }}</ng-container>
           · {{ ticket.department }} · {{ ticket.platform }}
@@ -114,7 +131,7 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
           </button>
         </div>
         <div class="people-search">
-          <input class="grow" [(ngModel)]="peopleQuery" placeholder="Search contacts to add" [disabled]="busy" />
+          <input class="grow" [(ngModel)]="peopleQuery" placeholder="Search people with this database" [disabled]="busy" />
           <button type="button" class="contact-hit" *ngFor="let contact of contactMatches" (click)="addContact(contact)">
             {{ contact.email }}
           </button>
@@ -206,6 +223,8 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
       max-width: 100%;
     }
     .section-title { justify-content: space-between; margin-top: 8px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+    .title-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+    .title-row .grow { flex: 1; }
     .text-btn, .file-row, .icon-btn, .send-btn, .pending button {
       border: 0;
       background: transparent;
@@ -368,6 +387,7 @@ export class TicketChatComponent implements OnInit, OnDestroy {
   busy = false;
   error = '';
   draft = '';
+  titleDraft = '';
   commentFiles: File[] = [];
   subtaskTitle = '';
   peopleQuery = '';
@@ -396,9 +416,6 @@ export class TicketChatComponent implements OnInit, OnDestroy {
     this.stopLive = this.tickets.connectLive((event) => {
       if (event.ticket_ref === this.ticketRef) this.load(event.ticket_ref, true);
     });
-    this.sub.add(this.store.visibleContacts.subscribe((rows) => {
-      this.contacts = rows || [];
-    }));
   }
 
   ngOnDestroy(): void {
@@ -410,9 +427,36 @@ export class TicketChatComponent implements OnInit, OnDestroy {
     return (this.ticket?.ticket_status || '').toLowerCase() === 'awaiting feedback';
   }
 
+  get ticketHeading(): string {
+    const ref = (this.ticket?.ticket_ref || this.ticketRef || 'Ticket').trim();
+    const title = (this.ticket?.title || '').trim();
+    return title ? `${ref} ${title}` : ref;
+  }
+
+  get titleChanged(): boolean {
+    return (this.titleDraft || '').trim() !== (this.ticket?.title || '').trim();
+  }
+
   get members(): string[] {
     const raw = this.ticket?.user_information?.members;
     return Array.isArray(raw) ? raw : [];
+  }
+
+  saveTitle(): void {
+    if (!this.ticket || !this.titleChanged) return;
+    this.busy = true;
+    this.error = '';
+    this.tickets.setTitle(this.ticket.pk, this.titleDraft).subscribe({
+      next: (updated) => {
+        this.ticket = updated;
+        this.titleDraft = updated.title || '';
+        this.busy = false;
+      },
+      error: (err) => {
+        this.busy = false;
+        this.error = err?.error?.detail || 'Could not save that title.';
+      },
+    });
   }
 
   changeStatus(next: string): void {
@@ -698,16 +742,39 @@ export class TicketChatComponent implements OnInit, OnDestroy {
       this.loading = true;
       this.error = '';
       this.ticket = null;
+      this.contacts = [];
     }
     this.tickets.getTicket(ref).subscribe({
       next: (ticket) => {
         this.ticket = ticket;
+        this.titleDraft = ticket.title || '';
         this.loading = false;
         this.loadImagePreviews(ticket);
+        this.loadMemberCandidates(ticket.pk);
       },
       error: () => {
         this.loading = false;
         this.error = `Could not open ${ref}.`;
+      },
+    });
+  }
+
+  private loadMemberCandidates(pk: number): void {
+    this.tickets.memberCandidates(pk).subscribe({
+      next: (rows) => {
+        this.contacts = (rows || []).map((row) => ({
+          contact_id: String(row.contact_id),
+          user_gid: '',
+          username: row.username,
+          first_name: row.first_name,
+          last_name: row.last_name,
+          email: row.email || '',
+          company_name: row.company || '',
+          is_active: true,
+        }));
+      },
+      error: () => {
+        this.contacts = [];
       },
     });
   }

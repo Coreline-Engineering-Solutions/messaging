@@ -14,6 +14,7 @@ export interface TicketLogPayload {
     department: string;
     platform: string;
     comments: string;
+    title?: string;
     user_requested: string;
     attachment_ids?: string[];
     filenames?: string[];

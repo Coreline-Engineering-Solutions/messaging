@@ -34,6 +34,8 @@ export interface LinkedTicket {
   service_comments?: TicketComment[];
   attachments?: TicketFile[] | null;
   subtasks?: TicketSubtask[] | null;
+  db_gid?: string | null;
+  title?: string | null;
 }
 
 export interface TicketSubtask {
@@ -143,6 +145,12 @@ export class TicketLinkService {
     }, { headers: this.headers() });
   }
 
+  setTitle(pk: number, title: string): Observable<LinkedTicket> {
+    return this.http.patch<LinkedTicket>(`${this.base()}/tickets/${pk}`, {
+      title: title.trim(),
+    }, { headers: this.headers() });
+  }
+
   addSubtask(pk: number, title: string): Observable<LinkedTicket> {
     return this.http.post<LinkedTicket>(`${this.base()}/tickets/${pk}/subtasks`, {
       title,
@@ -161,6 +169,24 @@ export class TicketLinkService {
       `${this.base()}/tickets/${pk}/subtasks/${encodeURIComponent(subtaskId)}`,
       { headers: this.headers() },
     );
+  }
+
+  memberCandidates(pk: number): Observable<Array<{
+    contact_id: string | number;
+    email?: string;
+    username?: string;
+    first_name?: string;
+    last_name?: string;
+    company?: string;
+  }>> {
+    return this.http.get<Array<{
+      contact_id: string | number;
+      email?: string;
+      username?: string;
+      first_name?: string;
+      last_name?: string;
+      company?: string;
+    }>>(`${this.base()}/tickets/${pk}/member-candidates`, { headers: this.headers() });
   }
 
   addMember(pk: number, email: string): Observable<LinkedTicket> {

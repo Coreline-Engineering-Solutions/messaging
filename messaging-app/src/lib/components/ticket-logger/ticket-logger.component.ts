@@ -65,6 +65,19 @@ import { dragHasFiles, filesFromClipboard } from '../../utils/clipboard-files';
       </label>
       <input id="ticket-log-reporter" type="text" [value]="reporter" readonly />
 
+      <label class="ticket-log-label" for="ticket-log-title">
+        Title <span>*</span>
+      </label>
+      <input
+        id="ticket-log-title"
+        name="title"
+        type="text"
+        [(ngModel)]="title"
+        maxlength="200"
+        [disabled]="submitting || loading"
+        placeholder="Short title, e.g. fix login button"
+      />
+
       <label class="ticket-log-label" for="ticket-log-comments">Comments</label>
       <textarea
         id="ticket-log-comments"
@@ -388,6 +401,7 @@ export class TicketLoggerComponent implements OnInit {
   typeDetail = '';
   department = '';
   tool = '';
+  title = '';
   comments = '';
   selectedFiles: File[] = [];
   dropHover = false;
@@ -500,6 +514,10 @@ export class TicketLoggerComponent implements OnInit {
       this.formError = this.tools.length ? 'Select a tool.' : 'No tools are linked to your account.';
       return;
     }
+    if (!this.title.trim()) {
+      this.formError = 'Add a short title.';
+      return;
+    }
     if (!this.comments.trim()) {
       this.formError = 'Add a comment.';
       return;
@@ -514,6 +532,7 @@ export class TicketLoggerComponent implements OnInit {
           type_detail: this.typeDetail || this.type,
           department: this.department,
           platform: this.tool,
+          title: this.title.trim(),
           comments: this.comments.trim(),
           user_requested: this.reporter || 'Unknown',
           attachment_ids: uploaded.map((file) => file.file_id),
@@ -546,6 +565,7 @@ export class TicketLoggerComponent implements OnInit {
     this.typeDetail = '';
     this.department = '';
     this.tool = '';
+    this.title = '';
     this.comments = '';
     this.selectedFiles = [];
     this.dropHover = false;
