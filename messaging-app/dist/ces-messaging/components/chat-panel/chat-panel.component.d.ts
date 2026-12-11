@@ -59,6 +59,7 @@ export declare class ChatPanelComponent implements OnInit, OnDestroy {
     ngOnInit(): void;
     ngOnDestroy(): void;
     openLightbox(url: string): void;
+    keepScroll(event: WheelEvent): void;
     onLightboxBackdropClick(event: MouseEvent): void;
     detachLightbox(): void;
     onLbDragStart(event: MouseEvent): void;

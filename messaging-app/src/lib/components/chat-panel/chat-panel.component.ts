@@ -31,6 +31,7 @@ import { TicketChatComponent } from '../ticket-chat/ticket-chat.component';
       [class.floating]="isFloating"
       [style.width.px]="isFloating ? floatWidth : sidebarWidth"
       [style.height.px]="isFloating ? floatHeight : null"
+      (wheel)="keepScroll($event)"
       [style.left.px]="isFloating ? floatX : null"
       [style.top.px]="isFloating ? floatY : null"
     >
@@ -169,6 +170,11 @@ import { TicketChatComponent } from '../ticket-chat/ticket-chat.component';
       box-shadow: 0 0 40px rgba(0, 0, 0, 0.6);
       transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
       container-type: inline-size;
+      overscroll-behavior: none;
+    }
+
+    .sidebar, .sidebar * {
+      overscroll-behavior: contain;
     }
 
     .sidebar.side-right {
@@ -317,6 +323,8 @@ import { TicketChatComponent } from '../ticket-chat/ticket-chat.component';
     .sidebar-content {
       flex: 1;
       overflow: hidden;
+      overscroll-behavior: contain;
+      min-height: 0;
     }
 
     .messaging-toast {
@@ -634,7 +642,11 @@ export class ChatPanelComponent implements OnInit, OnDestroy {
   // ── Lightbox ──
   openLightbox(url: string): void {
     this.lightboxUrl = url;
-    this.lightboxDetached = false;
+    this.detachLightbox();
+  }
+
+  keepScroll(event: WheelEvent): void {
+    event.stopPropagation();
   }
 
   onLightboxBackdropClick(event: MouseEvent): void {

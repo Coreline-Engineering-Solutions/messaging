@@ -130,7 +130,7 @@ export interface MentionOption {
           <mat-icon>attach_file</mat-icon>
         </button>
         <button
-          *ngIf="ticketsEnabled"
+          *ngIf="ticketsEnabled && showTicketPicker"
           mat-icon-button
           class="attach-btn"
           type="button"
@@ -551,6 +551,7 @@ export class MessageInputComponent implements OnChanges, AfterViewInit, OnDestro
   @Input() replyTo: ReplyPreview | null = null;
   @Input() enableMentions = false;
   @Input() mentionOptions: MentionOption[] = [];
+  @Input() showTicketPicker = true;
   @Output() messageSent = new EventEmitter<MessageTextPayload>();
   @Output() messageWithFiles = new EventEmitter<MessagePayload>();
   @Output() replyCancelled = new EventEmitter<void>();

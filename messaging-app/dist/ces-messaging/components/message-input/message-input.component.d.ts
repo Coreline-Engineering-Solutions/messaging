@@ -27,6 +27,7 @@ export declare class MessageInputComponent implements OnChanges, AfterViewInit, 
     replyTo: ReplyPreview | null;
     enableMentions: boolean;
     mentionOptions: MentionOption[];
+    showTicketPicker: boolean;
     messageSent: EventEmitter<MessageTextPayload>;
     messageWithFiles: EventEmitter<MessagePayload>;
     replyCancelled: EventEmitter<void>;
@@ -96,5 +97,5 @@ export declare class MessageInputComponent implements OnChanges, AfterViewInit, 
     getFileIcon(file: File): string;
     formatSize(bytes: number): string;
     static ɵfac: i0.ɵɵFactoryDeclaration<MessageInputComponent, never>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<MessageInputComponent, "app-message-input", never, { "conversationId": { "alias": "conversationId"; "required": false; }; "replyTo": { "alias": "replyTo"; "required": false; }; "enableMentions": { "alias": "enableMentions"; "required": false; }; "mentionOptions": { "alias": "mentionOptions"; "required": false; }; }, { "messageSent": "messageSent"; "messageWithFiles": "messageWithFiles"; "replyCancelled": "replyCancelled"; }, never, never, true, never>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<MessageInputComponent, "app-message-input", never, { "conversationId": { "alias": "conversationId"; "required": false; }; "replyTo": { "alias": "replyTo"; "required": false; }; "enableMentions": { "alias": "enableMentions"; "required": false; }; "mentionOptions": { "alias": "mentionOptions"; "required": false; }; "showTicketPicker": { "alias": "showTicketPicker"; "required": false; }; }, { "messageSent": "messageSent"; "messageWithFiles": "messageWithFiles"; "replyCancelled": "replyCancelled"; }, never, never, true, never>;
 }

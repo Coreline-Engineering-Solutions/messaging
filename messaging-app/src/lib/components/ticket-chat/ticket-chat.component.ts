@@ -7,6 +7,7 @@ import { Subscription, switchMap } from 'rxjs';
 import { MessageInputComponent, MessagePayload, MessageTextPayload } from '../message-input/message-input.component';
 import { MessagingStoreService } from '../../services/messaging-store.service';
 import { Contact, getContactDisplayName } from '../../models/messaging.models';
+import { dragHasFiles, filesFromClipboard } from '../../utils/clipboard-files';
 import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/ticket-link.service';
 
 /**
@@ -18,7 +19,15 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
   standalone: true,
   imports: [CommonModule, FormsModule, MatIconModule, MatButtonModule, MessageInputComponent],
   template: `
-    <div class="ticket-chat">
+    <div
+      class="ticket-chat"
+      [class.drop-hover]="dropHover"
+      (paste)="onPaste($event)"
+      (dragover)="onDragOver($event)"
+      (dragleave)="onDragLeave($event)"
+      (drop)="onDrop($event)"
+      (wheel)="$event.stopPropagation()"
+    >
       <div class="ticket-header">
         <button mat-icon-button type="button" (click)="back()" title="Back">
           <mat-icon>arrow_back</mat-icon>
@@ -151,6 +160,7 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
 
       <app-message-input
         *ngIf="ticket && pane === 'chat'"
+        [showTicketPicker]="false"
         (messageSent)="onText($event)"
         (messageWithFiles)="onFiles($event)"
       ></app-message-input>
@@ -217,21 +227,33 @@ import { LinkedTicket, TicketLinkService, TicketSubtask } from '../../services/t
       display: flex; align-items: center; justify-content: center;
       font-size: 11px; font-weight: 700; color: #fff;
     }
-    .chat-card { flex: 1; min-width: 0; }
+    .chat-card { flex: 0 1 auto; max-width: calc(100% - 40px); min-width: 0; }
     .chat-top { display: flex; gap: 8px; align-items: baseline; margin-bottom: 4px; }
     .chat-name { font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
     .chat-time { font-size: 11px; color: rgba(255,255,255,0.55); white-space: nowrap; }
+    .ticket-body, .chat-pane { overscroll-behavior: contain; }
+    .chat-card { flex: 0 1 auto; max-width: calc(100% - 40px); min-width: 0; }
     .chat-bubble {
-      border-radius: 16px; padding: 10px 12px; max-width: 100%; min-width: 0;
+      display: inline-block;
+      width: fit-content;
+      max-width: 100%;
+      box-sizing: border-box;
+      border-radius: 16px; padding: 10px 12px;
     }
     .chat-bubble p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
-    .subtask-add { display: flex; align-items: center; gap: 6px; }
-    .subtask-add .grow { flex: 1; }
-    .media-wrapper {
-      position: relative; width: 96px; height: 72px; margin-top: 6px;
-      border-radius: 8px; overflow: hidden; background: rgba(0,0,0,0.25);
+    .subtask-add { position: relative; }
+    .subtask-add .grow { width: 100%; padding-right: 36px; }
+    .subtask-add .send-btn {
+      position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+      width: 28px; height: 28px;
     }
-    .media-img { width: 100%; height: 100%; object-fit: contain; cursor: zoom-in; display: block; background: #0b1c30; }
+    .media-wrapper {
+      position: relative; width: 220px; max-width: 100%; height: 160px; margin-top: 6px;
+      border-radius: 8px; overflow: hidden; background: #0b1c30;
+    }
+    .attach-grid .media-wrapper { width: 200px; height: 150px; }
+    .media-img { width: 100%; height: 100%; object-fit: contain; cursor: zoom-in; display: block; }
+    .drop-hover { outline: 2px dashed rgba(127, 180, 255, 0.7); outline-offset: -6px; }
     .file-fallback { display: flex; align-items: center; gap: 6px; height: 100%; padding: 8px; box-sizing: border-box; }
     .attachment-actions {
       position: absolute; top: 6px; right: 6px; display: flex; gap: 4px;
@@ -353,6 +375,7 @@ export class TicketChatComponent implements OnInit, OnDestroy {
   viewerUrl = '';
   viewerName = '';
   viewerId = '';
+  dropHover = false;
   pane: 'details' | 'chat' = 'details';
   readonly statuses = ['Open', 'In Progress', 'Awaiting Feedback', 'Reopened', 'Closed'];
   private previews = new Map<string, string>();
@@ -560,6 +583,58 @@ export class TicketChatComponent implements OnInit, OnDestroy {
     let hash = 0;
     for (const ch of user || '?') hash = (hash * 33 + ch.charCodeAt(0)) >>> 0;
     return colors[hash % colors.length];
+  }
+
+  onPaste(event: ClipboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('textarea, input')) return;
+    const files = filesFromClipboard(event);
+    if (!files.length) return;
+    event.preventDefault();
+    this.takeFiles(files);
+  }
+
+  onDragOver(event: DragEvent): void {
+    if (!dragHasFiles(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    this.dropHover = true;
+  }
+
+  onDragLeave(event: DragEvent): void {
+    const next = event.relatedTarget as Node | null;
+    if (next && (event.currentTarget as HTMLElement).contains(next)) return;
+    this.dropHover = false;
+  }
+
+  onDrop(event: DragEvent): void {
+    if (!dragHasFiles(event)) return;
+    event.preventDefault();
+    this.dropHover = false;
+    this.takeFiles(Array.from(event.dataTransfer?.files || []));
+  }
+
+  private takeFiles(files: File[]): void {
+    if (!files.length || !this.ticket) return;
+    if (this.pane === 'chat') {
+      this.postMessage('', files);
+      return;
+    }
+    this.busy = true;
+    this.error = '';
+    this.tickets.uploadFiles(files).pipe(
+      switchMap((uploaded) => this.tickets.addAttachments(this.ticket!.pk, uploaded)),
+    ).subscribe({
+      next: (updated) => {
+        this.ticket = updated;
+        this.busy = false;
+        this.loadImagePreviews(updated);
+      },
+      error: () => {
+        this.busy = false;
+        this.error = 'Could not add those files.';
+      },
+    });
   }
 
   onText(payload: MessageTextPayload): void {

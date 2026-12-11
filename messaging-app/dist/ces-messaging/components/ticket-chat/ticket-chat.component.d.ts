@@ -25,6 +25,7 @@ export declare class TicketChatComponent implements OnInit, OnDestroy {
     viewerUrl: string;
     viewerName: string;
     viewerId: string;
+    dropHover: boolean;
     pane: 'details' | 'chat';
     readonly statuses: string[];
     private previews;
@@ -53,6 +54,11 @@ export declare class TicketChatComponent implements OnInit, OnDestroy {
     canRemoveSubtask(item: TicketSubtask): boolean;
     removeSubtask(item: TicketSubtask): void;
     bubbleColor(user: string): string;
+    onPaste(event: ClipboardEvent): void;
+    onDragOver(event: DragEvent): void;
+    onDragLeave(event: DragEvent): void;
+    onDrop(event: DragEvent): void;
+    private takeFiles;
     onText(payload: MessageTextPayload): void;
     onFiles(payload: MessagePayload): void;
     private postMessage;
