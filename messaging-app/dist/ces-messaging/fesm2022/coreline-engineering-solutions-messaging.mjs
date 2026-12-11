@@ -3812,7 +3812,7 @@ class InboxListComponent {
               (click)="showAvailableTickets()"
             >
               <mat-icon>confirmation_number</mat-icon>
-              Available
+              My Tickets
             </button>
             <button
               type="button"
@@ -4171,7 +4171,7 @@ i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImpo
               (click)="showAvailableTickets()"
             >
               <mat-icon>confirmation_number</mat-icon>
-              Available
+              My Tickets
             </button>
             <button
               type="button"

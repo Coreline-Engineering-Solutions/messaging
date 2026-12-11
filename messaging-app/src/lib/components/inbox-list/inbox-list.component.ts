@@ -41,7 +41,7 @@ type TicketSection = 'available' | 'log';
               (click)="showAvailableTickets()"
             >
               <mat-icon>confirmation_number</mat-icon>
-              Available
+              My Tickets
             </button>
             <button
               type="button"
