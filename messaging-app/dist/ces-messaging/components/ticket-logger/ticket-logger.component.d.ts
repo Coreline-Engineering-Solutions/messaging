@@ -31,8 +31,8 @@ export declare class TicketLoggerComponent implements OnInit {
     toolLabel(name: string): string;
     onTypeChange(): void;
     onFileSelect(event: Event): void;
-    addSubitem(): void;
-    removeSubitem(index: number): void;
+    addSubtask(): void;
+    removeSubtask(index: number): void;
     submit(): void;
     logAnother(): void;
     static ɵfac: i0.ɵɵFactoryDeclaration<TicketLoggerComponent, never>;

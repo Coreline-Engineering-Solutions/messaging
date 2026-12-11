@@ -65,7 +65,7 @@ import { TicketDomainOption, detailsForType } from '../../utils/ticket-form-opti
         placeholder="Describe the issue, steps to reproduce, expected vs actual behaviour..."
       ></textarea>
 
-      <label class="ticket-log-label">Subitems</label>
+      <label class="ticket-log-label">Subtasks</label>
       <div class="ticket-log-subtasks">
         <div class="ticket-log-subtask" *ngFor="let draft of subtaskDrafts; let i = index">
           <span class="ticket-log-subtask-num">{{ i + 1 }}.</span>
@@ -73,20 +73,20 @@ import { TicketDomainOption, detailsForType } from '../../utils/ticket-form-opti
             type="text"
             [(ngModel)]="draft.title"
             [name]="'subtask-' + i"
-            placeholder="Subitem, e.g. API endpoint for exports"
+            placeholder="Subtask, e.g. API endpoint for exports"
             maxlength="300"
             [disabled]="submitting || loading"
           />
-          <button type="button" class="ticket-log-subtask-remove" (click)="removeSubitem(i)" title="Remove subitem" [disabled]="submitting">
+          <button type="button" class="ticket-log-subtask-remove" (click)="removeSubtask(i)" title="Remove subtask" [disabled]="submitting">
             <mat-icon>close</mat-icon>
           </button>
         </div>
-        <button type="button" class="ticket-log-subtask-add" (click)="addSubitem()" [disabled]="submitting || loading">
+        <button type="button" class="ticket-log-subtask-add" (click)="addSubtask()" [disabled]="submitting || loading">
           <mat-icon>add</mat-icon>
-          Add subitem
+          Add subtask
         </button>
         <p class="ticket-log-hint" *ngIf="subtaskDrafts.length">
-          Subitems are tracked on the ticket and must all be ticked off before the ticket can close.
+          Subtasks are tracked on the ticket and must all be ticked off before the ticket can close.
         </p>
       </div>
 
@@ -149,7 +149,8 @@ import { TicketDomainOption, detailsForType } from '../../utils/ticket-form-opti
     }
 
     select option {
-      color: #111;
+      color: #0f172a;
+      background-color: #ffffff;
     }
 
     textarea {
@@ -369,11 +370,11 @@ export class TicketLoggerComponent implements OnInit {
     }
   }
 
-  addSubitem(): void {
+  addSubtask(): void {
     this.subtaskDrafts.push({ title: '', priority: 'Med' });
   }
 
-  removeSubitem(index: number): void {
+  removeSubtask(index: number): void {
     this.subtaskDrafts.splice(index, 1);
   }
 
