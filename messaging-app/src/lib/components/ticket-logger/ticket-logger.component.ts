@@ -11,7 +11,16 @@ import { dragHasFiles, filesFromClipboard } from '../../utils/clipboard-files';
   standalone: true,
   imports: [CommonModule, FormsModule, MatIconModule],
   template: `
-    <form class="ticket-log" (ngSubmit)="submit()" (paste)="onFormPaste($event)" *ngIf="!createdRef">
+    <form
+      class="ticket-log"
+      [class.ticket-log--drop-hover]="dropHover"
+      (ngSubmit)="submit()"
+      (paste)="onFormPaste($event)"
+      (dragover)="onDragOver($event)"
+      (dragleave)="onDragLeave($event)"
+      (drop)="onDrop($event)"
+      *ngIf="!createdRef"
+    >
       <p class="ticket-log-error" *ngIf="loadError">{{ loadError }}</p>
 
       <label class="ticket-log-label" for="ticket-log-type">
@@ -92,16 +101,9 @@ import { dragHasFiles, filesFromClipboard } from '../../utils/clipboard-files';
       </div>
 
       <label class="ticket-log-label">Attachments</label>
-      <div
-        class="ticket-log-upload"
-        [class.ticket-log-upload--hover]="dropHover"
-        (click)="fileInput.click()"
-        (dragover)="onDragOver($event)"
-        (dragleave)="onDragLeave($event)"
-        (drop)="onDrop($event)"
-      >
+      <div class="ticket-log-upload" (click)="fileInput.click()">
         <div class="ticket-log-upload-icon" aria-hidden="true">↑</div>
-        <div class="ticket-log-upload-text">Click, paste, or drop files and screenshots</div>
+        <div class="ticket-log-upload-text">Click, paste, or drop files anywhere on this form</div>
         <div class="ticket-log-files" *ngIf="selectedFiles.length">
           <div class="ticket-log-file" *ngFor="let file of selectedFiles; let i = index">
             <span class="ticket-log-file-name">{{ file.name }}</span>
@@ -134,6 +136,13 @@ import { dragHasFiles, filesFromClipboard } from '../../utils/clipboard-files';
       display: flex;
       flex-direction: column;
       gap: 6px;
+    }
+
+    .ticket-log--drop-hover {
+      outline: 2px dashed rgba(127, 180, 255, 0.65);
+      outline-offset: 4px;
+      border-radius: 10px;
+      background: rgba(26, 95, 168, 0.12);
     }
 
     .ticket-log-label {

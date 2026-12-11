@@ -50,6 +50,19 @@ export class TicketLoggerService {
     const active = (rows: TicketDomainOption[] | null) =>
       (rows || []).filter((row) => row.is_active !== false);
 
+    const shellTools = new Set([
+      'access control',
+      'ticketing',
+      'colosseum',
+      'ops tasks',
+      'ops timesheet',
+    ]);
+    const productTools = (rows: TicketDomainOption[] | null) =>
+      active(rows).filter((row) => {
+        const key = String(row.name || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+        return !!key && !shellTools.has(key);
+      });
+
     return forkJoin({
       types: this.http.get<TicketDomainOption[]>(`${base}/domain/ticket-types`, { headers }),
       details: this.http.get<TicketDomainOption[]>(`${base}/domain/ticket-type-details`, { headers }),
@@ -60,7 +73,7 @@ export class TicketLoggerService {
         types: active(rows.types),
         details: active(rows.details),
         departments: active(rows.departments),
-        tools: active(rows.tools),
+        tools: productTools(rows.tools),
       }))
     );
   }
