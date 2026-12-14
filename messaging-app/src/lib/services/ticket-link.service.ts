@@ -63,8 +63,8 @@ export class TicketLinkService {
 
   private headers(): Record<string, string> {
     const gid = this.auth.sessionGid || '';
-    if (!gid) return {};
-    return { 'X-Session-GID': gid, 'X-Messaging-Session': gid };
+    if (!gid) return { 'X-Ticket-Db': 'all' };
+    return { 'X-Session-GID': gid, 'X-Messaging-Session': gid, 'X-Ticket-Db': 'all' };
   }
 
   get actor(): string {

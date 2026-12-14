@@ -24,11 +24,40 @@ import { Contact } from './models/messaging.models';
     }
 
     .cdk-overlay-container {
+      position: fixed;
       z-index: 10000 !important;
+      pointer-events: none;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
     }
-    
+
+    .cdk-overlay-pane {
+      position: absolute;
+      pointer-events: auto;
+    }
+
     .mat-mdc-tooltip {
       z-index: 10001 !important;
+      position: relative;
+      display: inline-flex;
+    }
+
+    .mat-mdc-tooltip-surface,
+    .mdc-tooltip__surface {
+      display: block;
+      box-sizing: border-box;
+      padding: 5px 8px;
+      border-radius: 6px;
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+      font-size: 12px;
+      line-height: 1.3;
+      white-space: nowrap;
+      text-align: center;
     }
   `],
   encapsulation: ViewEncapsulation.None,

@@ -2657,8 +2657,8 @@ class TicketLinkService {
     headers() {
         const gid = this.auth.sessionGid || '';
         if (!gid)
-            return {};
-        return { 'X-Session-GID': gid, 'X-Messaging-Session': gid };
+            return { 'X-Ticket-Db': 'all' };
+        return { 'X-Session-GID': gid, 'X-Messaging-Session': gid, 'X-Ticket-Db': 'all' };
     }
     get actor() {
         return this.auth.currentContact?.email || this.auth.currentContact?.username || '';
@@ -2961,7 +2961,10 @@ class TicketNotificationService {
     /** The ticketing API rejects notification calls (400) that do not name the session. */
     sessionHeaders() {
         const sessionGid = this.auth.sessionGid;
-        return sessionGid ? { 'X-Session-GID': sessionGid } : {};
+        const headers = { 'X-Ticket-Db': 'all' };
+        if (sessionGid)
+            headers['X-Session-GID'] = sessionGid;
+        return headers;
     }
     fetchTickets(email) {
         return this.http
@@ -2969,7 +2972,16 @@ class TicketNotificationService {
             headers: this.sessionHeaders(),
         })
             .pipe(tap((tickets) => {
-            const rows = (tickets || []).filter((ticket) => (ticket.ticket_status || '').trim().toLowerCase() !== 'closed');
+            const seen = new Set();
+            const rows = (tickets || []).filter((ticket) => {
+                if ((ticket.ticket_status || '').trim().toLowerCase() === 'closed')
+                    return false;
+                const ref = (ticket.ticket_ref || '').trim();
+                if (!ref || seen.has(ref))
+                    return false;
+                seen.add(ref);
+                return true;
+            });
             this.tickets$.next(rows);
             this.unseenCount$.next(rows.filter((ticket) => !ticket.is_seen).length);
         }), catchError(() => {
@@ -9649,7 +9661,7 @@ class MessagingOverlayComponent {
       <app-floating-button></app-floating-button>
       <app-chat-panel></app-chat-panel>
     </ng-container>
-  `, isInline: true, styles: [":host{position:relative;z-index:1000}.cdk-overlay-container{z-index:10000!important}.mat-mdc-tooltip{z-index:10001!important}\n"], dependencies: [{ kind: "ngmodule", type: CommonModule }, { kind: "directive", type: i3.NgIf, selector: "[ngIf]", inputs: ["ngIf", "ngIfThen", "ngIfElse"] }, { kind: "component", type: FloatingButtonComponent, selector: "app-floating-button" }, { kind: "component", type: ChatPanelComponent, selector: "app-chat-panel" }], encapsulation: i0.ViewEncapsulation.None });
+  `, isInline: true, styles: [":host{position:relative;z-index:1000}.cdk-overlay-container{position:fixed;z-index:10000!important;pointer-events:none;top:0;left:0;width:100%;height:100%}.cdk-overlay-pane{position:absolute;pointer-events:auto}.mat-mdc-tooltip{z-index:10001!important;position:relative;display:inline-flex}.mat-mdc-tooltip-surface,.mdc-tooltip__surface{display:block;box-sizing:border-box;padding:5px 8px;border-radius:6px;background:#0f172a;color:#f8fafc;border:1px solid rgba(255,255,255,.16);box-shadow:0 8px 20px #00000059;font-size:12px;line-height:1.3;white-space:nowrap;text-align:center}\n"], dependencies: [{ kind: "ngmodule", type: CommonModule }, { kind: "directive", type: i3.NgIf, selector: "[ngIf]", inputs: ["ngIf", "ngIfThen", "ngIfElse"] }, { kind: "component", type: FloatingButtonComponent, selector: "app-floating-button" }, { kind: "component", type: ChatPanelComponent, selector: "app-chat-panel" }], encapsulation: i0.ViewEncapsulation.None });
 }
 i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: MessagingOverlayComponent, decorators: [{
             type: Component,
@@ -9658,7 +9670,7 @@ i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImpo
       <app-floating-button></app-floating-button>
       <app-chat-panel></app-chat-panel>
     </ng-container>
-  `, encapsulation: ViewEncapsulation.None, styles: [":host{position:relative;z-index:1000}.cdk-overlay-container{z-index:10000!important}.mat-mdc-tooltip{z-index:10001!important}\n"] }]
+  `, encapsulation: ViewEncapsulation.None, styles: [":host{position:relative;z-index:1000}.cdk-overlay-container{position:fixed;z-index:10000!important;pointer-events:none;top:0;left:0;width:100%;height:100%}.cdk-overlay-pane{position:absolute;pointer-events:auto}.mat-mdc-tooltip{z-index:10001!important;position:relative;display:inline-flex}.mat-mdc-tooltip-surface,.mdc-tooltip__surface{display:block;box-sizing:border-box;padding:5px 8px;border-radius:6px;background:#0f172a;color:#f8fafc;border:1px solid rgba(255,255,255,.16);box-shadow:0 8px 20px #00000059;font-size:12px;line-height:1.3;white-space:nowrap;text-align:center}\n"] }]
         }], ctorParameters: () => [{ type: MessagingStoreService }, { type: AuthService }, { type: TicketNotificationService }] });
 
 class ThreadViewerComponent {

@@ -160,7 +160,9 @@ export class TicketNotificationService implements OnDestroy {
   /** The ticketing API rejects notification calls (400) that do not name the session. */
   private sessionHeaders(): Record<string, string> {
     const sessionGid = this.auth.sessionGid;
-    return sessionGid ? { 'X-Session-GID': sessionGid } : {};
+    const headers: Record<string, string> = { 'X-Ticket-Db': 'all' };
+    if (sessionGid) headers['X-Session-GID'] = sessionGid;
+    return headers;
   }
 
   private fetchTickets(email: string): Observable<TicketNotificationItem[]> {
@@ -170,9 +172,14 @@ export class TicketNotificationService implements OnDestroy {
       })
       .pipe(
         tap((tickets) => {
-          const rows = (tickets || []).filter(
-            (ticket) => (ticket.ticket_status || '').trim().toLowerCase() !== 'closed',
-          );
+          const seen = new Set<string>();
+          const rows = (tickets || []).filter((ticket) => {
+            if ((ticket.ticket_status || '').trim().toLowerCase() === 'closed') return false;
+            const ref = (ticket.ticket_ref || '').trim();
+            if (!ref || seen.has(ref)) return false;
+            seen.add(ref);
+            return true;
+          });
           this.tickets$.next(rows);
           this.unseenCount$.next(rows.filter((ticket) => !ticket.is_seen).length);
         }),
