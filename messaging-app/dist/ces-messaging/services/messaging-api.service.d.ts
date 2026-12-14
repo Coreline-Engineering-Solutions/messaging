@@ -25,6 +25,7 @@ export declare class MessagingApiService {
     private authOptions;
     private sessionBody;
     setActiveDbGid(dbGid: string | null | undefined): void;
+    getActiveDbGid(): string | null;
     getInbox(contactId: string): Observable<InboxItem[]>;
     getMessages(conversationId: string, contactId: string, beforeMessageId?: string, limit?: number): Observable<Message[]>;
     sendMessage(conversationId: string, senderContactId: string, content: string, messageType?: 'TEXT' | 'IMAGE' | 'SYSTEM', mediaUrl?: string): Observable<any>;

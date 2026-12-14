@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { MessagingConfig } from '../messaging.config';
 import { AuthService } from './auth.service';
+import { MessagingApiService } from './messaging-api.service';
 import * as i0 from "@angular/core";
 export interface TicketFile {
     file_id: string;
@@ -44,8 +45,9 @@ export interface TicketSubtask {
 export declare class TicketLinkService {
     private http;
     private auth;
+    private api;
     private config;
-    constructor(http: HttpClient, auth: AuthService, config: MessagingConfig);
+    constructor(http: HttpClient, auth: AuthService, api: MessagingApiService, config: MessagingConfig);
     get enabled(): boolean;
     private base;
     private headers;

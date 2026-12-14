@@ -12,4 +12,5 @@ export interface TicketNotificationItem {
   is_seen: boolean;
   is_submitted?: boolean;
   is_assigned?: boolean;
+  db_gid?: string | null;
 }

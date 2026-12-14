@@ -4,6 +4,7 @@ import { Observable, forkJoin, of } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { MESSAGING_CONFIG, MessagingConfig } from '../messaging.config';
 import { AuthService } from './auth.service';
+import { MessagingApiService } from './messaging-api.service';
 
 export interface TicketFile {
   file_id: string;
@@ -50,6 +51,7 @@ export class TicketLinkService {
   constructor(
     private http: HttpClient,
     private auth: AuthService,
+    private api: MessagingApiService,
     @Inject(MESSAGING_CONFIG) private config: MessagingConfig,
   ) {}
 
@@ -63,8 +65,14 @@ export class TicketLinkService {
 
   private headers(): Record<string, string> {
     const gid = this.auth.sessionGid || '';
-    if (!gid) return { 'X-Ticket-Db': 'all' };
-    return { 'X-Session-GID': gid, 'X-Messaging-Session': gid, 'X-Ticket-Db': 'all' };
+    const headers: Record<string, string> = {};
+    const dbGid = this.api.getActiveDbGid();
+    if (dbGid) headers['X-Ticket-Db'] = dbGid;
+    if (gid) {
+      headers['X-Session-GID'] = gid;
+      headers['X-Messaging-Session'] = gid;
+    }
+    return headers;
   }
 
   get actor(): string {

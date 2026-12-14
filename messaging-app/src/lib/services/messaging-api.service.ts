@@ -61,6 +61,10 @@ export class MessagingApiService {
     this.activeDbGid = normalized || null;
   }
 
+  getActiveDbGid(): string | null {
+    return this.activeDbGid;
+  }
+
   // ── Inbox ──
   getInbox(contactId: string): Observable<InboxItem[]> {
     warnEmailLikeContactId(contactId);
