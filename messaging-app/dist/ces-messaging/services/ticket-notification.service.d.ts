@@ -6,16 +6,12 @@ import { AuthService } from './auth.service';
 import { MessagingWebSocketService } from './messaging-websocket.service';
 import { TicketNotificationItem } from '../models/ticket-notification.model';
 import { TicketLinkService } from './ticket-link.service';
-import { MessagingApiService } from './messaging-api.service';
-import { MessagingStoreService } from './messaging-store.service';
 import * as i0 from "@angular/core";
 export declare class TicketNotificationService implements OnDestroy {
     private http;
     private auth;
     private ws;
     private ticketLink;
-    private api;
-    private store;
     private config;
     private readonly tickets$;
     private readonly unseenCount$;
@@ -23,10 +19,9 @@ export declare class TicketNotificationService implements OnDestroy {
     private wsStatusSub;
     private listening;
     private stopLive;
-    private dbSub;
     readonly tickets: Observable<TicketNotificationItem[]>;
     readonly unseenCount: Observable<number>;
-    constructor(http: HttpClient, auth: AuthService, ws: MessagingWebSocketService, ticketLink: TicketLinkService, api: MessagingApiService, store: MessagingStoreService, config: MessagingConfig);
+    constructor(http: HttpClient, auth: AuthService, ws: MessagingWebSocketService, ticketLink: TicketLinkService, config: MessagingConfig);
     get enabled(): boolean;
     get hasTickets(): boolean;
     ngOnDestroy(): void;

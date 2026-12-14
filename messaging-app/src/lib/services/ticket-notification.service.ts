@@ -1,14 +1,12 @@
 import { Inject, Injectable, OnDestroy } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { BehaviorSubject, Observable, Subscription, of } from 'rxjs';
-import { catchError, filter, skip, tap } from 'rxjs/operators';
+import { catchError, filter, tap } from 'rxjs/operators';
 import { MESSAGING_CONFIG, MessagingConfig } from '../messaging.config';
 import { AuthService } from './auth.service';
 import { MessagingWebSocketService } from './messaging-websocket.service';
 import { TicketNotificationItem } from '../models/ticket-notification.model';
 import { TicketLinkService } from './ticket-link.service';
-import { MessagingApiService } from './messaging-api.service';
-import { MessagingStoreService } from './messaging-store.service';
 
 @Injectable({ providedIn: 'root' })
 export class TicketNotificationService implements OnDestroy {
@@ -18,7 +16,6 @@ export class TicketNotificationService implements OnDestroy {
   private wsStatusSub: Subscription | null = null;
   private listening = false;
   private stopLive: (() => void) | null = null;
-  private dbSub: Subscription | null = null;
 
   readonly tickets = this.tickets$.asObservable();
   readonly unseenCount = this.unseenCount$.asObservable();
@@ -28,8 +25,6 @@ export class TicketNotificationService implements OnDestroy {
     private auth: AuthService,
     private ws: MessagingWebSocketService,
     private ticketLink: TicketLinkService,
-    private api: MessagingApiService,
-    private store: MessagingStoreService,
     @Inject(MESSAGING_CONFIG) private config: MessagingConfig
   ) {}
 
@@ -68,11 +63,6 @@ export class TicketNotificationService implements OnDestroy {
       .pipe(filter((status) => status === 'authenticated'))
       .subscribe(() => this.refresh());
     this.stopLive = this.ticketLink.connectLive((event) => this.applyLiveTicket(event));
-    this.dbSub = this.store.activeDbGid.pipe(skip(1)).subscribe(() => {
-      this.tickets$.next([]);
-      this.unseenCount$.next(0);
-      this.refresh();
-    });
   }
 
   stopListening(): void {
@@ -82,8 +72,6 @@ export class TicketNotificationService implements OnDestroy {
     this.wsStatusSub = null;
     this.stopLive?.();
     this.stopLive = null;
-    this.dbSub?.unsubscribe();
-    this.dbSub = null;
     this.listening = false;
   }
 
@@ -172,9 +160,7 @@ export class TicketNotificationService implements OnDestroy {
   /** The ticketing API rejects notification calls (400) that do not name the session. */
   private sessionHeaders(): Record<string, string> {
     const sessionGid = this.auth.sessionGid;
-    const headers: Record<string, string> = {};
-    const dbGid = this.api.getActiveDbGid();
-    if (dbGid) headers['X-Ticket-Db'] = dbGid;
+    const headers: Record<string, string> = { 'X-Ticket-Db': 'all' };
     if (sessionGid) headers['X-Session-GID'] = sessionGid;
     return headers;
   }
@@ -186,14 +172,11 @@ export class TicketNotificationService implements OnDestroy {
       })
       .pipe(
         tap((tickets) => {
-          const dbGid = this.api.getActiveDbGid();
           const seen = new Set<string>();
           const rows = (tickets || []).filter((ticket) => {
             if ((ticket.ticket_status || '').trim().toLowerCase() === 'closed') return false;
             const ref = (ticket.ticket_ref || '').trim();
             if (!ref || seen.has(ref)) return false;
-            const ticketDb = String(ticket.db_gid || '').trim();
-            if (dbGid && ticketDb && ticketDb !== dbGid) return false;
             seen.add(ref);
             return true;
           });

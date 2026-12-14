@@ -1,7 +1,7 @@
 import * as i0 from '@angular/core';
 import { InjectionToken, Inject, Injectable, Component, EventEmitter, Output, ViewChild, Input, ViewChildren, ViewEncapsulation } from '@angular/core';
 import { BehaviorSubject, of, Subject, from, throwError, Observable, forkJoin, combineLatest, Subscription, switchMap, debounceTime } from 'rxjs';
-import { tap, map, catchError, concatMap, toArray, filter, skip } from 'rxjs/operators';
+import { tap, map, catchError, concatMap, toArray, filter } from 'rxjs/operators';
 import * as i1 from '@angular/common/http';
 import { HttpParams, HttpErrorResponse } from '@angular/common/http';
 import * as i3 from '@angular/common';
@@ -2645,12 +2645,10 @@ i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImpo
 class TicketLinkService {
     http;
     auth;
-    api;
     config;
-    constructor(http, auth, api, config) {
+    constructor(http, auth, config) {
         this.http = http;
         this.auth = auth;
-        this.api = api;
         this.config = config;
     }
     get enabled() {
@@ -2661,10 +2659,7 @@ class TicketLinkService {
     }
     headers() {
         const gid = this.auth.sessionGid || '';
-        const headers = {};
-        const dbGid = this.api.getActiveDbGid();
-        if (dbGid)
-            headers['X-Ticket-Db'] = dbGid;
+        const headers = { 'X-Ticket-Db': 'all' };
         if (gid) {
             headers['X-Session-GID'] = gid;
             headers['X-Messaging-Session'] = gid;
@@ -2820,13 +2815,13 @@ class TicketLinkService {
         });
         return forkJoin(uploads);
     }
-    static ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketLinkService, deps: [{ token: i1.HttpClient }, { token: AuthService }, { token: MessagingApiService }, { token: MESSAGING_CONFIG }], target: i0.ɵɵFactoryTarget.Injectable });
+    static ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketLinkService, deps: [{ token: i1.HttpClient }, { token: AuthService }, { token: MESSAGING_CONFIG }], target: i0.ɵɵFactoryTarget.Injectable });
     static ɵprov = i0.ɵɵngDeclareInjectable({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketLinkService, providedIn: 'root' });
 }
 i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketLinkService, decorators: [{
             type: Injectable,
             args: [{ providedIn: 'root' }]
-        }], ctorParameters: () => [{ type: i1.HttpClient }, { type: AuthService }, { type: MessagingApiService }, { type: undefined, decorators: [{
+        }], ctorParameters: () => [{ type: i1.HttpClient }, { type: AuthService }, { type: undefined, decorators: [{
                     type: Inject,
                     args: [MESSAGING_CONFIG]
                 }] }] });
@@ -2836,8 +2831,6 @@ class TicketNotificationService {
     auth;
     ws;
     ticketLink;
-    api;
-    store;
     config;
     tickets$ = new BehaviorSubject([]);
     unseenCount$ = new BehaviorSubject(0);
@@ -2845,16 +2838,13 @@ class TicketNotificationService {
     wsStatusSub = null;
     listening = false;
     stopLive = null;
-    dbSub = null;
     tickets = this.tickets$.asObservable();
     unseenCount = this.unseenCount$.asObservable();
-    constructor(http, auth, ws, ticketLink, api, store, config) {
+    constructor(http, auth, ws, ticketLink, config) {
         this.http = http;
         this.auth = auth;
         this.ws = ws;
         this.ticketLink = ticketLink;
-        this.api = api;
-        this.store = store;
         this.config = config;
     }
     get enabled() {
@@ -2886,11 +2876,6 @@ class TicketNotificationService {
             .pipe(filter((status) => status === 'authenticated'))
             .subscribe(() => this.refresh());
         this.stopLive = this.ticketLink.connectLive((event) => this.applyLiveTicket(event));
-        this.dbSub = this.store.activeDbGid.pipe(skip(1)).subscribe(() => {
-            this.tickets$.next([]);
-            this.unseenCount$.next(0);
-            this.refresh();
-        });
     }
     stopListening() {
         this.wsSub?.unsubscribe();
@@ -2899,8 +2884,6 @@ class TicketNotificationService {
         this.wsStatusSub = null;
         this.stopLive?.();
         this.stopLive = null;
-        this.dbSub?.unsubscribe();
-        this.dbSub = null;
         this.listening = false;
     }
     refresh() {
@@ -2984,10 +2967,7 @@ class TicketNotificationService {
     /** The ticketing API rejects notification calls (400) that do not name the session. */
     sessionHeaders() {
         const sessionGid = this.auth.sessionGid;
-        const headers = {};
-        const dbGid = this.api.getActiveDbGid();
-        if (dbGid)
-            headers['X-Ticket-Db'] = dbGid;
+        const headers = { 'X-Ticket-Db': 'all' };
         if (sessionGid)
             headers['X-Session-GID'] = sessionGid;
         return headers;
@@ -2998,16 +2978,12 @@ class TicketNotificationService {
             headers: this.sessionHeaders(),
         })
             .pipe(tap((tickets) => {
-            const dbGid = this.api.getActiveDbGid();
             const seen = new Set();
             const rows = (tickets || []).filter((ticket) => {
                 if ((ticket.ticket_status || '').trim().toLowerCase() === 'closed')
                     return false;
                 const ref = (ticket.ticket_ref || '').trim();
                 if (!ref || seen.has(ref))
-                    return false;
-                const ticketDb = String(ticket.db_gid || '').trim();
-                if (dbGid && ticketDb && ticketDb !== dbGid)
                     return false;
                 seen.add(ref);
                 return true;
@@ -3049,13 +3025,13 @@ class TicketNotificationService {
         const match = document.cookie.match(new RegExp(`(?:^|; )${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}=([^;]*)`));
         return match ? decodeURIComponent(match[1]) : null;
     }
-    static ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketNotificationService, deps: [{ token: i1.HttpClient }, { token: AuthService }, { token: MessagingWebSocketService }, { token: TicketLinkService }, { token: MessagingApiService }, { token: MessagingStoreService }, { token: MESSAGING_CONFIG }], target: i0.ɵɵFactoryTarget.Injectable });
+    static ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketNotificationService, deps: [{ token: i1.HttpClient }, { token: AuthService }, { token: MessagingWebSocketService }, { token: TicketLinkService }, { token: MESSAGING_CONFIG }], target: i0.ɵɵFactoryTarget.Injectable });
     static ɵprov = i0.ɵɵngDeclareInjectable({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketNotificationService, providedIn: 'root' });
 }
 i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "17.3.12", ngImport: i0, type: TicketNotificationService, decorators: [{
             type: Injectable,
             args: [{ providedIn: 'root' }]
-        }], ctorParameters: () => [{ type: i1.HttpClient }, { type: AuthService }, { type: MessagingWebSocketService }, { type: TicketLinkService }, { type: MessagingApiService }, { type: MessagingStoreService }, { type: undefined, decorators: [{
+        }], ctorParameters: () => [{ type: i1.HttpClient }, { type: AuthService }, { type: MessagingWebSocketService }, { type: TicketLinkService }, { type: undefined, decorators: [{
                     type: Inject,
                     args: [MESSAGING_CONFIG]
                 }] }] });
